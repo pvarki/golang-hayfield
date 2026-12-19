@@ -28,5 +28,5 @@ export KUBECONFIG=/etc/rancher/k3s/k3s.yaml
 until k3s kubectl get nodes --no-headers | grep -q Ready; do sleep 3; done
 k3s kubectl wait --for=condition=Ready node --all --timeout=180s
 ./zarf package deploy package.tar.zst --connected --confirm \
- --set-variables OPENDEFENCE_HOST=${DEPLOYMENT_DNS},LETSENCRYPT_ENVIRONMENT=production,UI_THEME=fdf
+ --set-variables OPENDEFENCE_HOST=${DEPLOYMENT_DNS},LETSENCRYPT_ENVIRONMENT=production,UI_THEME=fdf,EXTERNAL_JWT_PUBKEY_B64=${EXTERNAL_JWT_PUBKEY_B64}
 k3s kubectl rollout status deployment/rmapi -n opendefence-system --timeout=600s

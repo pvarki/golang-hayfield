@@ -39,6 +39,7 @@ type Request struct {
 	Destroy        bool
 	RequireChanges bool
 	Expires        string `json:",omitempty"`
+	EnrollmentKey  string `json:",omitempty"`
 }
 
 func (q Request) Valid() bool {

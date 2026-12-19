@@ -15,10 +15,11 @@ variable "SIGNER" {
 
 locals {
   node_userdata = base64encode(templatefile("${path.module}/preview.tftpl", {
-    DEPLOYMENT_DNS = trimsuffix(azurerm_dns_a_record.node.fqdn, ".")
-    K3S_VERSION    = var.K3S_VERSION
-    PACKAGE_URL    = base64encode(var.PACKAGE_URL)
-    PACKAGE_SHA    = var.PACKAGE_SHA
-    SIGNER         = var.SIGNER
+    DEPLOYMENT_DNS          = trimsuffix(azurerm_dns_a_record.node.fqdn, ".")
+    K3S_VERSION             = var.K3S_VERSION
+    PACKAGE_URL             = base64encode(var.PACKAGE_URL)
+    PACKAGE_SHA             = var.PACKAGE_SHA
+    SIGNER                  = var.SIGNER
+    EXTERNAL_JWT_PUBKEY_B64 = var.EXTERNAL_JWT_PUBKEY_B64
   }))
 }

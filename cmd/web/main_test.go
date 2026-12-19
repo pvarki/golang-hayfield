@@ -156,6 +156,46 @@ func TestWorkspaceList(t *testing.T) {
 	if err = db.QueryRow("SELECT expires_on-(created AT TIME ZONE 'UTC')::date FROM previews WHERE owner_id='bob'").Scan(&days); err != nil || days != 7 {
 		t.Fatal(days, err)
 	}
+	version := strings.Repeat("a", 32)
+	var id string
+	if err = db.QueryRow("UPDATE previews SET state='Ready', enrollment_version=$1 WHERE owner_id='alice' RETURNING id", version).Scan(&id); err != nil {
+		t.Fatal(err)
+	}
+	calls := 0
+	s.issue = func(_ context.Context, got, v, issuer string) (string, error) {
+		calls++
+		if got != id || v != version || issuer != "order.dev.pvarki.fi" {
+			t.Fatal("wrong enrollment target")
+		}
+		return "ABC123XYZ789", nil
+	}
+	enroll := func(want int) {
+		t.Helper()
+		r := httptest.NewRequest("POST", "/enroll", strings.NewReader("id="+id))
+		r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		r.Header.Set("Origin", s.origin)
+		r.AddCookie(&http.Cookie{Name: session, Value: "bob-session"})
+		w := httptest.NewRecorder()
+		s.handler().ServeHTTP(w, r)
+		if w.Code != want || w.Header().Get("Cache-Control") != "no-store" || strings.Contains(w.Body.String(), "/login?code=ABC123XYZ789") != (want == 200) {
+			t.Fatal(w.Code, w.Body.String())
+		}
+	}
+	enroll(403)
+	for _, tc := range []struct {
+		update string
+		status int
+	}{
+		{"owner_id='bob',state='Starting'", 403}, {"state='Ready',stop=true", 403}, {"stop=false", 200}, {"enrollment_version=NULL", 403},
+	} {
+		if _, err = db.Exec("UPDATE previews SET "+tc.update+" WHERE id=$1", id); err != nil {
+			t.Fatal(err)
+		}
+		enroll(tc.status)
+	}
+	if calls != 1 {
+		t.Fatal(calls)
+	}
 }
 
 func TestExpiryDate(t *testing.T) {

@@ -56,8 +56,8 @@ Attach one to each workload and grant each pull access to its own ACR image.
 
 | Workload | Identity | Permissions |
 |---|---|---|
-| web, HTTPS port 8080 | id-pvarki-preview-web | preview_web DB role and its own Key Vault secrets |
-| dispatcher, no ingress, minimum one replica | id-pvarki-preview-dispatcher | preview_dispatcher DB role, its GitHub credentials, Container Apps Jobs Operator on the one job and Storage Blob Data Contributor on the ledger |
+| web, HTTPS port 8080 | id-pvarki-preview-web | preview_web DB role, its own Key Vault secrets and RMAPI signing |
+| dispatcher, no ingress, minimum one replica | id-pvarki-preview-dispatcher | preview_dispatcher DB role, RMAPI key rotation, its GitHub credentials, Container Apps Jobs Operator on the one job and Storage Blob Data Contributor on the ledger |
 | runner, manual ACA job | id-pvarki-deployment-dev | Reader on the job, Storage Blob Data Contributor on state and ledger, deployment rights in FDF-PVARKI-SOLUTION-Dev, its own secret references |
 
 Treat job start permission as privileged. It can override a whole execution
@@ -88,7 +88,7 @@ survive preview destruction. Leave subscription-wide permissions unset.
    subject for per-user limits. All signed-in Workspace users can see each
    active preview and request its removal when actions are enabled. The
    portal records the creator and first requester by verified email. Keep secrets out of Git, logs and Terraform inputs.
-2. Run `psql "$SETUP_URL" -v ON_ERROR_STOP=1 -f db/001.sql -f db/002.sql -f db/003.sql` once as the
+2. Run `psql "$SETUP_URL" -v ON_ERROR_STOP=1 -f db/001.sql -f db/002.sql -f db/003.sql -f db/004.sql` once as the
    schema owner on an empty database. Give separate login users membership
    in the two NOLOGIN roles. Set each app's own TLS-verified `DATABASE_URL`
    through a secret reference. Neither login should own tables or inherit
@@ -114,8 +114,36 @@ survive preview destruction. Leave subscription-wide permissions unset.
    managed identity client IDs, `JOB_ID` to the ORDER-Dev resource ID and
    `RUNNER_IMAGE` to the approved digest in
    `arkidevcr-f5eggaemh3b7fva6.azurecr.io`. Set `DISPATCH_ENABLED=true`
-   only after checking permissions and capacity. The web app needs none of
-   these settings. One owner is limited to two active previews, ten globally.
+   only after checking permissions and capacity. Set web `AZURE_CLIENT_ID` to its own managed
+   identity client ID. One owner is limited to two active previews, ten globally.
+
+## First admin enrollment
+
+On a ready preview, the creator can select **Get admin code**. Use the code
+or the enrollment link once. Keep both private. Shared viewing and removal
+do not grant enrollment rights. RMAPI controls redemption and enrollment.
+The five-minute lifetime applies to the signed JWT, not the code.
+
+1. Apply `db/004.sql` once if migrations 001–003 already ran. Provision
+   `kv-limsakone-dev/keys/limsakone-rmapi` in the static infrastructure
+   root as non-exportable RSA-3072 with sign and verify operations.
+   Assign the web identity only sign and the dispatcher only rotate on
+   that key. The runner needs neither permission.
+2. Roll out the new runner digest and dispatcher together, then the web app.
+   Keep previous runner images for removal. A preview admitted before this
+   update has no version binding and must be recreated to use this feature.
+3. For each new preview the dispatcher rotates the key once at admission,
+   saves the version in the preview row and puts only the base64 SPKI public
+   PEM in the immutable operation. A failed transaction can leave an unused
+   version. Keep versions used by live previews enabled. Never use latest
+   for signing. The runner passes `EXTERNAL_JWT_PUBKEY_B64` to Zarf.
+   RMAPI loads it as `external.pub`. Separate versions prevent an untrusted
+   preview replaying an enrollment JWT against a different one.
+4. The web app signs a five-minute RS256 token with the portal hostname as
+   issuer, a fresh UUID nonce and `anon_admin_session: true`. It exchanges
+   the token at `/api/v1/token/jwt/exchange` and uses the returned bearer at
+   `/api/v1/token/code/generate`. Only the code and login link reach the
+   browser. Keep tokens, code responses and login URLs out of logs.
 
 ## Build and test
 

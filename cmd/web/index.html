@@ -13,9 +13,11 @@ input,section form{flex:1;min-width:0}button.secondary{color:#264c47;background:
 input[name=days]{width:6em}output{color:#456362;font-size:.9rem}
 </style>
 {{define "expiry"}}<label>Days <input type="number" name="days" min="1" step="1" placeholder="30" value="{{.}}"></label><output aria-live="polite"></output>{{end}}
-<header><strong>OPENDEFENCE</strong>{{if .Email}}<small>{{.Email}}</small><form method="post" action="/logout"><button class="secondary">Sign out</button></form>{{end}}</header>
+<header><strong>OPENDEFENCE</strong>{{if and .Email (not .Code)}}<small>{{.Email}}</small><form method="post" action="/logout"><button class="secondary">Sign out</button></form>{{end}}</header>
 <main><h1>Platform previews</h1>
-{{if not .Email}}<p>Sign in with your opendefence.fi Workspace account.</p><a href="/login">Sign in with Google</a>
+{{if .Code}}<section><h2>First admin enrollment</h2><p>Use this one-time code on the preview. Keep it private.</p><strong>{{.Code}}</strong>
+<a href="{{.Link}}" rel="noreferrer noopener" target="_blank">Enroll first admin ↗</a><a href="/">Back to previews</a></section>
+{{else if not .Email}}<p>Sign in with your opendefence.fi Workspace account.</p><a href="/login">Sign in with Google</a>
 {{else if .LoginOnly}}<p>Signed in with Google. Preview deployments are not enabled yet.</p>
 {{else}}
 {{if .DeployEnabled}}<script defer src="/expiry.js"></script><p>Days is optional. Leave it blank for 30 days. The expiry date is used for Azure cleanup.</p>{{end}}
@@ -29,6 +31,7 @@ input[name=days]{width:6em}output{color:#456362;font-size:.9rem}
 {{if $.DeployEnabled}}<form action="/deploy" method="post"><input type="hidden" name="source" value="{{.Source}}"><input type="hidden" name="sha" value="{{.SHA}}"><input type="hidden" name="digest" value="{{.Digest}}">{{template "expiry" $.Days}}<button>Deploy</button></form>{{end}}</article>{{end}}
 <h2>Workspace previews</h2>
 {{range .Items}}<article><div><b>{{.Name}}</b> · {{.Owner}}<br><b>{{.Source}}</b> · <code>{{.Revision}}</code><br>{{.State}}{{with .Expires}} · Expires {{.}} UTC{{end}}{{if .Stop}} · Stop requested{{with .StoppedBy}} by {{.}}{{end}}{{end}}<br><small>{{.Message}}</small></div>
+{{if and .CanEnroll $.DeployEnabled}}<form method="post" action="/enroll"><input type="hidden" name="id" value="{{.ID}}"><button>Get admin code</button></form>{{end}}
 {{if .URL}}<a href="{{.URL}}" target="_blank" rel="noopener">Open ↗</a>{{end}}
 {{if and $.DeployEnabled (not .Stop) (ne .State "Removed") (ne .State "Blocked")}}<details><summary>Destroy</summary><form method="post" action="/destroy"><input type="hidden" name="id" value="{{.ID}}"><button class="secondary">Destroy {{.Name}}</button></form></details>{{end}}</article>
 {{else}}<p>No active previews.</p>{{end}}
