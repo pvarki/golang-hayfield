@@ -6,6 +6,28 @@ on:
 permissions:
   contents: read
 jobs:
+  version-check:
+    name: Check version increment
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+      - uses: pvarki/config-ci-library/.github/actions/validate-bumpversion@fffb737257f6a08b0bbd03aa8f9e090cc610e7b6
+
+  pre-commit:
+    name: Prek
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: pvarki/config-ci-library/.github/actions/setup-golang@fffb737257f6a08b0bbd03aa8f9e090cc610e7b6
+      - run: go install github.com/securego/gosec/v2/cmd/gosec@v2.30.0
+      - uses: j178/prek-action@4e14d07f9231acabce116ccfca13b13dd9755ece # v3.0.0
+
   test:
     runs-on: ubuntu-latest
     services:
@@ -14,7 +36,7 @@ jobs:
         env:
           POSTGRES_DB: preview
           POSTGRES_PASSWORD: local-test
-        ports: ['5432:5432']
+        ports: ["5432:5432"]
         options: --health-cmd "pg_isready -U postgres" --health-interval 5s --health-timeout 5s --health-retries 10
     env:
       TEST_DATABASE_URL: postgres://postgres:local-test@localhost:5432/preview?sslmode=disable
@@ -36,10 +58,11 @@ jobs:
 
   containers:
     name: Build and publish ${{ matrix.target }}
-    needs: test
+    needs: [test, pre-commit, version-check]
     if: >-
-      (github.event_name == 'push' && github.ref == 'refs/heads/main') ||
-      (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository)
+      !cancelled() && needs.test.result == 'success' && needs.pre-commit.result == 'success' &&
+      ((github.event_name == 'push' && github.ref == 'refs/heads/main') ||
+       (needs.version-check.result == 'success' && github.event.pull_request.head.repo.full_name == github.repository))
     runs-on: arc-runner-set
     permissions:
       contents: read

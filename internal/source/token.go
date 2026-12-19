@@ -56,9 +56,11 @@ func appToken() (func(context.Context) (string, error), error) {
 		if e != nil {
 			return "", e
 		}
+		// #nosec G704 -- The only interpolated URL field is a positive int64 installation ID.
 		req, _ := http.NewRequestWithContext(ctx, "POST", fmt.Sprintf("https://api.github.com/app/installations/%d/access_tokens", installation), strings.NewReader(`{"repositories":["opendefence-platform"],"permissions":{"contents":"read","actions":"read","pull_requests":"read"}}`))
 		req.Header.Set("Authorization", "Bearer "+msg+"."+enc(sig))
 		req.Header.Set("Content-Type", "application/json")
+		// #nosec G704 -- The GitHub API host is fixed and redirects are disabled.
 		r, e := (&http.Client{Timeout: 10 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}).Do(req)
 		if e != nil {
 			return "", e
