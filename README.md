@@ -2,7 +2,7 @@
 
 Development preview portal for OpenDefence. Google Workspace members at
 `opendefence.fi` can deploy the signed online package for the exact current
-platform main commit. No approvals, scheduling or automatic expiration.
+platform main commit or a verified platform PR. No approvals, scheduling or automatic expiration.
 Use **Destroy** when finished. Azure rollout is pending.
 
 ## Try the resolver without deploying
@@ -17,6 +17,23 @@ The command only reads GitHub. It checks the main ref, the matching successful
 release workflow run, CalVer tag and online archive uploaded by Actions.
 It prints the **release archive** SHA-256, which differs from the OCI digest.
 No older release is selected while a new build is pending.
+
+## Pull requests
+
+Paste an open, same-repository platform PR URL into the portal, check the
+resolved commit and deploy. For a read-only check, run
+
+```sh
+GH_TOKEN="$(gh auth token)" go run ./cmd/resolve https://github.com/pvarki/opendefence-platform/pull/174
+```
+
+PR publishing requires review and installation of [preview.yml](integrations/preview.yml)
+as `.github/workflows/preview.yml` on the protected main branch of
+`pvarki/opendefence-platform`. It is inactive here. After the PR checks pass,
+separate jobs build the untrusted head, sign the archive and publish a
+prerelease. The resolver checks the exact head, publisher run, asset ID and
+digest. Missing packages stay pending. Forks and component repositories
+are unsupported. Signed PR code still needs an isolated environment.
 
 ## Architecture
 
@@ -45,6 +62,11 @@ use dedicated storage accounts or container-scoped access. Existing state in
    `https://order.dev.pvarki.fi/oidc/callback`. Use scopes `openid email`.
    Set `GOOGLE_CLIENT_ID` and reference the Key Vault secret
    `limsakone-google-client-secret` via ACA as `GOOGLE_CLIENT_SECRET`.
+   In ORDER-Dev, open `FDF-PVARKI-ORDER-Dev-common` → `kv-limsakone-dev`
+   → Secrets → Generate/Import. Store the Google secret under that name.
+   Grant the web identity Key Vault Secrets User on this secret only.
+   Use the versionless reference
+   `https://kv-limsakone-dev.vault.azure.net/secrets/limsakone-google-client-secret`.
    The default `PUBLIC_ORIGIN` is `https://order.dev.pvarki.fi`.
    Use separate OAuth clients for other origins. The server verifies the
    signed Workspace domain, nonce, issuer and audience and uses the Google

@@ -1,0 +1,99 @@
+# Install as .github/workflows/preview.yml in pvarki/opendefence-platform.
+name: Publish signed preview
+run-name: preview-pr-${{ github.event.workflow_run.pull_requests[0].number }}-${{ github.event.workflow_run.head_sha }}
+on:
+  workflow_run:
+    workflows: [".github/workflows/pull_request.yml"]
+    types: [completed]
+permissions: {}
+env:
+  PR: ${{ github.event.workflow_run.pull_requests[0].number }}
+  HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+jobs:
+  build:
+    if: >-
+      github.repository == 'pvarki/opendefence-platform' &&
+      github.event.workflow_run.path == '.github/workflows/pull_request.yml' &&
+      github.event.workflow_run.event == 'pull_request' &&
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.head_repository.id == github.event.repository.id &&
+      github.event.workflow_run.pull_requests[0].head.sha == github.event.workflow_run.head_sha &&
+      github.event.workflow_run.pull_requests[0].number > 0
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ github.event.workflow_run.head_sha }}
+          persist-credentials: false
+      - uses: jdx/mise-action@v4
+        with:
+          cache: false
+      - name: Build unprivileged online package
+        run: |
+          set -euo pipefail
+          [[ "$(git rev-parse HEAD)" == "$HEAD_SHA" ]]
+          version="0.0.0-pr.$PR.$HEAD_SHA"
+          task zarf:package:cloud ZARF_CONNECTED=true ZARF_PACKAGE_VERSION="$version"
+          cp "zarf-package-opendefence-cloud-amd64-$version.tar.zst" package.tar.zst
+      - uses: actions/upload-artifact@v6
+        with:
+          name: unsigned
+          path: package.tar.zst
+          if-no-files-found: error
+          retention-days: 1
+  sign:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@v7
+        with:
+          name: unsigned
+      - name: Sign on a fresh runner without checking out PR code
+        run: |
+          set -euo pipefail
+          curl -fsSL https://github.com/zarf-dev/zarf/releases/download/v0.77.0/zarf_v0.77.0_Linux_amd64 -o zarf
+          echo '7e335ffe9861d6ce254d75b31fde9c96c0fa83469c82cd20228b27e63d18dd85  zarf' | sha256sum -c -
+          chmod 700 zarf
+          ./zarf package sign package.tar.zst --keyless --confirm
+          ./zarf package verify package.tar.zst --certificate-identity "https://github.com/$GITHUB_REPOSITORY/.github/workflows/preview.yml@refs/heads/main" --certificate-oidc-issuer https://token.actions.githubusercontent.com
+      - uses: actions/upload-artifact@v6
+        with:
+          name: signed
+          path: package.tar.zst
+          retention-days: 1
+          if-no-files-found: error
+  publish:
+    needs: sign
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    outputs:
+      receipt: ${{ steps.upload.outputs.receipt }}
+    steps:
+      - uses: actions/download-artifact@v7
+        with:
+          name: signed
+      - id: upload
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          [[ "$PR" =~ ^[1-9][0-9]*$ && "$HEAD_SHA" =~ ^[0-9a-f]{40}$ ]]
+          tag="preview-pr-$PR-$HEAD_SHA"
+          file="online-zarf-package-opendefence-cloud-amd64-0.0.0-pr.$PR.$HEAD_SHA.tar.zst"
+          mv package.tar.zst "$file"
+          gh release create "$tag" "$file" --prerelease --latest=false --target "$HEAD_SHA" --title "$tag" --notes "Preview run $GITHUB_RUN_ID"
+          id=$(gh api "repos/$GH_REPO/releases/tags/$tag" --jq '.assets[0].id')
+          [[ "$id" =~ ^[1-9][0-9]*$ ]]
+          echo "receipt=$id sha256:$(sha256sum "$file" | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+  receipt:
+    needs: publish
+    name: Published ${{ needs.publish.outputs.receipt }}
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo 'The release asset ID and digest are recorded in this job name.'

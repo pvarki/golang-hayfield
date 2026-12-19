@@ -32,7 +32,7 @@ type Build struct {
 }
 
 func (b Build) Valid() bool {
-	return sha.MatchString(b.SHA) && digest.MatchString(b.Digest) && b.RunID > 0 && b.AssetID > 0 && b.Source == "main" && tag.MatchString("v"+b.Version)
+	return sha.MatchString(b.SHA) && digest.MatchString(b.Digest) && b.RunID > 0 && b.AssetID > 0 && b.validVersion()
 }
 
 type Client struct {
@@ -80,16 +80,13 @@ type runs struct {
 	} `json:"workflow_runs"`
 }
 
-func Canonical(input string) (string, error) {
-	if input == "main" {
-		return input, nil
-	}
-	return "", errors.New("Unsupported source")
-}
 func (c *Client) Resolve(ctx context.Context, input string) (Build, error) {
 	name, e := Canonical(input)
 	if e != nil {
 		return Build{}, e
+	}
+	if name != "main" {
+		return c.preview(ctx, name)
 	}
 	var ref struct{ Object struct{ SHA string } }
 	if e = c.get(ctx, "/git/ref/heads/main", &ref); e != nil {
@@ -154,6 +151,9 @@ func selectAsset(b Build, assets []asset) (Build, error) {
 	return b, nil
 }
 func (b Build) Signer() string {
+	if b.Source != "main" {
+		return "https://github.com/" + Repo + "/.github/workflows/preview.yml@refs/heads/main"
+	}
 	return fmt.Sprintf("https://github.com/%s/.github/workflows/release.yml@refs/tags/v%s", Repo, b.Version)
 }
 

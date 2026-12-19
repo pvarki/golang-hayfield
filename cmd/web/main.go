@@ -106,7 +106,8 @@ type item struct {
 }
 type view struct {
 	Email, Error, Input string
-	Build               *source.Build
+	Main, Build         *source.Build
+	MainError           string
 	Items               []item
 }
 
@@ -141,6 +142,12 @@ func (s web) portal(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 		case "/resolve", "/deploy":
+			for field, values := range r.PostForm {
+				if len(values) != 1 || (field != "source" && field != "sha" && field != "digest") {
+					http.Error(w, "Invalid submission", 400)
+					return
+				}
+			}
 			v.Input = r.PostForm.Get("source")
 			b, err := s.resolve(ctx, v.Input)
 			switch {
@@ -161,6 +168,14 @@ func (s web) portal(w http.ResponseWriter, r *http.Request) {
 		if v.Error == "" && v.Build == nil {
 			http.Redirect(w, r, "/", 303)
 			return
+		}
+	}
+	if r.Method == "GET" {
+		b, err := s.resolve(ctx, "main")
+		if err != nil {
+			v.MainError = err.Error()
+		} else {
+			v.Main = &b
 		}
 	}
 	rows, e := s.db.QueryContext(ctx, `SELECT id,source,left(revision,10),state,message,stop FROM previews
