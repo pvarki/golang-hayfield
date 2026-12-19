@@ -160,6 +160,17 @@ The five-minute lifetime applies to the signed JWT, not the code.
 
 ## Build and test
 
+After tests pass on same-repository PRs and pushes to main, the shared
+`publish-image` action builds Linux amd64 images on `arc-runner-set` for
+GHCR and the shared ACR. Under `pvarki/`, web is `limsakone-server`,
+dispatcher is `limsakone-worker` and runner is `limsakone-tool`.
+The action reads the version from `.bumpversion.toml`. Publishing leaves
+ACA image pins unchanged.
+
+Only the runner build checks out `pvarki/terraform-k8s-deployment` using
+the read-only deploy key in `TERRAFORM_K8S_DEPLOYMENT_SSH_KEY`. Local and
+CI builds use the commit in `scripts/terraform-k8s-deployment.rev`.
+
 ```sh
 go vet ./...
 go test -race ./...

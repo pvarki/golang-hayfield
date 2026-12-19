@@ -30,3 +30,53 @@ jobs:
       - run: go vet ./...
       - run: go test -race ./...
       - run: go build ./cmd/...
+
+  containers:
+    name: Build and publish ${{ matrix.target }}
+    needs: test
+    if: >-
+      (github.event_name == 'push' && github.ref == 'refs/heads/main') ||
+      (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository)
+    runs-on: arc-runner-set
+    permissions:
+      contents: read
+      packages: write
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: web
+            component: server
+          - target: dispatcher
+            component: worker
+          - target: runner
+            component: tool
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Read pinned Terraform revision
+        if: matrix.target == 'runner'
+        id: terraform
+        run: echo "ref=$(cat scripts/terraform-k8s-deployment.rev)" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@v6
+        if: matrix.target == 'runner'
+        with:
+          repository: pvarki/terraform-k8s-deployment
+          ref: ${{ steps.terraform.outputs.ref }}
+          path: build/terraform-k8s-deployment
+          ssh-key: ${{ secrets.TERRAFORM_K8S_DEPLOYMENT_SSH_KEY }}
+          persist-credentials: false
+      - name: Assemble Terraform root
+        if: matrix.target == 'runner'
+        run: scripts/root.sh build/terraform-k8s-deployment
+      - uses: pvarki/config-ci-library/.github/actions/publish-image@fffb737257f6a08b0bbd03aa8f9e090cc610e7b6
+        with:
+          product: limsakone
+          component: ${{ matrix.component }}
+          target: ${{ matrix.target }}
+          platforms: linux/amd64
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          acr-repo: ${{ vars.ACR_REPO }}
+          acr-username: ${{ vars.ACR_USERNAME }}
+          acr-token: ${{ secrets.ACR_TOKEN }}
