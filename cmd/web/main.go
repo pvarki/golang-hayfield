@@ -105,6 +105,7 @@ type item struct {
 	Stop                                      bool
 }
 type view struct {
+	LoginOnly           bool
 	Email, Error, Input string
 	Main, Build         *source.Build
 	MainError           string
@@ -170,6 +171,13 @@ func (s web) portal(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	if s.resolve == nil {
+		v.LoginOnly = true
+		if err := page.Execute(w, v); err != nil {
+			log.Print("render failed")
+		}
+		return
+	}
 	if r.Method == "GET" {
 		b, err := s.resolve(ctx, "main")
 		if err != nil {
@@ -209,8 +217,12 @@ func (s web) handler() http.Handler {
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(204) })
 	mux.HandleFunc("GET /login", s.login)
 	mux.HandleFunc("GET /oidc/callback", s.callback)
-	for _, pattern := range []string{"GET /{$}", "POST /logout", "POST /deploy", "POST /destroy", "POST /resolve"} {
-		mux.HandleFunc(pattern, s.portal)
+	mux.HandleFunc("GET /{$}", s.portal)
+	mux.HandleFunc("POST /logout", s.portal)
+	if s.resolve != nil {
+		for _, pattern := range []string{"POST /deploy", "POST /destroy", "POST /resolve"} {
+			mux.HandleFunc(pattern, s.portal)
+		}
 	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
@@ -240,10 +252,7 @@ func main() {
 		log.Fatal("database unavailable")
 	}
 	defer db.Close()
-	gh, e := source.New()
-	if e != nil {
-		log.Fatal(e)
-	}
+
 	provider, e := oidc.NewProvider(context.Background(), "https://accounts.google.com")
 	if e != nil {
 		log.Fatal("Google discovery failed")
@@ -252,7 +261,14 @@ func main() {
 	if auth.ClientID == "" || auth.ClientSecret == "" {
 		log.Fatal("Google OAuth client required")
 	}
-	s := web{db, auth, provider.Verifier(&oidc.Config{ClientID: auth.ClientID}), gh.Resolve, origin}
+	s := web{db, auth, provider.Verifier(&oidc.Config{ClientID: auth.ClientID}), nil, origin}
+	if os.Getenv("LOGIN_ONLY") != "true" {
+		gh, err := source.New()
+		if err != nil {
+			log.Fatal(err)
+		}
+		s.resolve = gh.Resolve
+	}
 	go func() {
 		for {
 			for _, q := range []string{"DELETE FROM login_attempts WHERE expires<=now()", "DELETE FROM sessions WHERE expires<=now()"} {

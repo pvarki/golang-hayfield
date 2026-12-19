@@ -37,3 +37,20 @@ func TestLoginAndOrigin(t *testing.T) {
 		t.Fatal(w.Code)
 	}
 }
+
+func TestLoginOnly(t *testing.T) {
+	s := web{origin: "https://order.dev.pvarki.fi"}
+	for _, path := range []string{"/deploy", "/resolve", "/destroy"} {
+		r := httptest.NewRequest("POST", path, nil)
+		r.Header.Set("Origin", s.origin)
+		w := httptest.NewRecorder()
+		s.handler().ServeHTTP(w, r)
+		if w.Code != 404 {
+			t.Errorf("%s returned %d", path, w.Code)
+		}
+	}
+	w := httptest.NewRecorder()
+	if err := page.Execute(w, view{LoginOnly: true, Email: "user@opendefence.fi"}); err != nil || !strings.Contains(w.Body.String(), "Sign out") || strings.Contains(w.Body.String(), "/resolve") {
+		t.Fatal("unexpected signed-in page", err)
+	}
+}

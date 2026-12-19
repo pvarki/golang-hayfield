@@ -134,3 +134,11 @@ Destroy uses the saved runner, job and workspace without resolving GitHub.
 Keep old digests available. Reconcile failed removal against state and Azure
 resources. A previously successful deployment requires a nonempty destroy
 plan. No automatic replay, rollback, migration or forced unlock.
+
+## Sign-in testing
+
+Set `LOGIN_ONLY=true` on the web app to test the normal Google flow with
+PostgreSQL sessions before configuring GitHub. Reference the client ID from
+`limsakone-google-client-id` and the secret from `limsakone-google-client-secret`.
+This mode omits the resolve, deploy and destroy routes. Keep dispatch disabled
+until the runner is ready. Remove the flag once GitHub is configured.
