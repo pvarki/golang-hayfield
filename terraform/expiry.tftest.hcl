@@ -19,6 +19,10 @@ variables {
 run "default_expiry" {
   command = plan
   assert {
+    condition     = keys(azurerm_network_security_rule.public) == keys(local.public_ingress) && contains(azurerm_network_security_rule.public["tak"].destination_port_ranges, "8443") && contains(azurerm_network_security_rule.ssh.destination_port_ranges, "22") && length(azurerm_network_security_rule.admin) == 0
+    error_message = "Keep upstream public services and SSH without opening the Kubernetes API by default."
+  }
+  assert {
     condition     = local.expires == formatdate("YYYY-MM-DD", timeadd(plantimestamp(), "720h"))
     error_message = "Preview expiration must be 30 days after planning."
   }

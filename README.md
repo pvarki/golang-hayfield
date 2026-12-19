@@ -180,8 +180,10 @@ including the managed data disk. The shared group and zone have no per-preview
 expiry. The runner build tests the default and override with mock providers. Main bootstrap uses
 the release archive, verifies its digest and Zarf signer, then deploys in
 connected mode. No PR-controlled Terraform, shell parameters or runner image.
-The VM needs outbound access. Only HTTP and HTTPS are open to the public.
-Use Azure Run Command for operator diagnostics. SSH ingress is omitted.
+The VM needs outbound access. The pinned deployment module defines NSG
+ingress, including TAK, Matrix RTC, MediaMTX, Mumble and key-only SSH.
+SSH defaults to all IPv4 sources. The Kubernetes API has no public rule
+unless admin networks are supplied. Limsakone adds no guest firewall.
 
 ## Recovery
 
