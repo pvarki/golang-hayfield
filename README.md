@@ -168,3 +168,19 @@ The default then allows signed-in users to check main and PRs. Each replica
 logs the main resolution result on startup in this mode. Set
 `DEPLOY_ENABLED=true` on the web app only when ready to accept deploy and
 destroy requests. The dispatcher has a separate `DISPATCH_ENABLED` flag.
+
+## Rollout and review
+
+The [preview plan](docs/limsakone_pr_preview_plan.md) and [ACA handoff](docs/aca_jobs_handoff.md)
+record the original design and island constraints. Use the settings above for the live service.
+
+1. Review the [pinned infrastructure source](https://github.com/pvarki/terraform-k8s-deployment/pull/48).
+   Keep the pinned commit available when merging.
+2. Review the [platform publisher](https://github.com/pvarki/opendefence-platform/pull/176)
+   before merging it to platform main. Exercise a fresh, same-repository PR
+   through publication, resolution, deployment and destruction.
+3. Follow the [static infrastructure handoff](https://github.com/pvarki/terraform-static-infra/pull/62)
+   after the lifecycle and recovery checks. Merging the inventory does not import resources.
+
+The [legacy migration](https://github.com/c5bravo/typescript-limsakone-server/pull/93)
+has a separate merge order for Miniwerk, the server and the platform job.
