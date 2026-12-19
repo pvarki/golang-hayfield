@@ -3,7 +3,17 @@
 Development preview portal for OpenDefence. Google Workspace members at
 `opendefence.fi` can deploy the signed online package for the exact current
 platform main commit or a verified platform PR. No approvals, scheduling or automatic expiration.
-Use **Destroy** when finished. The development web app is read-only during rollout.
+Use **Destroy** when finished. [ORDER-Dev](https://order.dev.pvarki.fi)
+supports shared previews. Check the creator and preview name before confirming
+removal. All signed-in members can remove any active preview. The portal
+records the email of the first person who requested removal.
+
+The main lifecycle test on 2026-12-19 used v2026.12.6 and verified HTTPS
+health for TAK, MTX, Matrix, Mumble and CryptPad. ACA executions
+`job-limsakone-runner-dev-v9500of` and `job-limsakone-runner-dev-ty5fli1`
+created and destroyed the same workspace. The test used the web database
+role with separate synthetic actors. It verified that the state, preview
+resource group and DNS A record list were empty after removal.
 
 ## Try the resolver without deploying
 
