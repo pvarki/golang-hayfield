@@ -103,7 +103,7 @@ func TestEnrollment(t *testing.T) {
 		}
 		return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(body))}, nil
 	})
-	if code, err := sign.Code(t.Context(), "happy-goat", version, "order.dev.pvarki.fi"); err != nil || code != "ABC123XYZ789" || calls != 2 {
+	if code, err := sign.Code(t.Context(), "happy-goat."+job.Zone, version, "order.dev.pvarki.fi"); err != nil || code != "ABC123XYZ789" || calls != 2 {
 		t.Fatal("exchange failed", err)
 	}
 	http.DefaultTransport = roundTrip(func(r *http.Request) (*http.Response, error) {
@@ -112,7 +112,7 @@ func TestEnrollment(t *testing.T) {
 		}
 		return &http.Response{StatusCode: 307, Header: http.Header{"Location": {"https://example.invalid/"}}, Body: http.NoBody}, nil
 	})
-	if _, err := sign.Code(t.Context(), "happy-goat", version, "order.dev.pvarki.fi"); err == nil {
+	if _, err := sign.Code(t.Context(), "happy-goat."+job.Zone, version, "order.dev.pvarki.fi"); err == nil {
 		t.Fatal("accepted redirect")
 	}
 }

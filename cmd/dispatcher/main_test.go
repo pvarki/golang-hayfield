@@ -100,7 +100,7 @@ func TestPostgresPreview(t *testing.T) {
 	check("Removing")
 	check("Removing")
 	check("Removed")
-	if len(remote.started) != 2 || !job.ValidPet(pet) || remote.started[0].Name() != pet || remote.started[1].Name() != pet || remote.started[0].Expires != "2030-01-19" || remote.started[1].Expires != "2030-01-19" || remote.started[0].Key() != remote.started[1].Key() || !remote.started[1].RequireChanges || remote.started[1].Target != target {
+	if len(remote.started) != 2 || !job.ValidPet(pet) || remote.started[0].Host() != pet+".solution.dev.pvarki.fi" || remote.started[1].Host() != remote.started[0].Host() || remote.started[0].Expires != "2030-01-19" || remote.started[1].Expires != "2030-01-19" || remote.started[0].Key() != remote.started[1].Key() || !remote.started[1].RequireChanges || remote.started[1].Target != target {
 		t.Fatal(remote.started)
 	}
 }

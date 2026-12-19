@@ -50,7 +50,7 @@ run "enrollment_public_key" {
   override_resource {
     override_during = plan
     target          = azurerm_dns_a_record.node
-    values          = { fqdn = "happy-goat.preview.solution.dev.pvarki.fi." }
+    values          = { fqdn = "happy-goat.solution.dev.pvarki.fi." }
   }
   variables {
     EXTERNAL_JWT_PUBKEY_B64 = base64encode("-----BEGIN PUBLIC KEY-----\nfixture\n-----END PUBLIC KEY-----\n")
@@ -70,7 +70,7 @@ run "tip" {
   override_resource {
     override_during = plan
     target          = azurerm_dns_a_record.node
-    values          = { fqdn = "happy-goat.preview.solution.dev.pvarki.fi." }
+    values          = { fqdn = "happy-goat.solution.dev.pvarki.fi." }
   }
   variables {
     DEPLOYMENT_TYPE    = "TIP"

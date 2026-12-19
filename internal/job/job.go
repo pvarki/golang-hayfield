@@ -12,14 +12,15 @@ import (
 )
 
 const (
-	Order    = "a20cc10d-ef06-4cbf-a7f4-0fdbd84f989e"
-	Solution = "3847d867-f225-4c32-9e3e-38573a7bc5fd"
-	Tenant   = "292a87c5-55cf-4187-96c2-80c925155ac4"
-	Zone     = "preview.solution.dev.pvarki.fi"
-	Account  = "arkitfstate"
-	State    = "limsakone-state"
-	Ledger   = "deployment-operations"
-	Prefix   = "rg-k8s-preview"
+	Order      = "a20cc10d-ef06-4cbf-a7f4-0fdbd84f989e"
+	Solution   = "3847d867-f225-4c32-9e3e-38573a7bc5fd"
+	Tenant     = "292a87c5-55cf-4187-96c2-80c925155ac4"
+	Zone       = "solution.dev.pvarki.fi"
+	LegacyZone = "preview." + Zone
+	Account    = "arkitfstate"
+	State      = "limsakone-state"
+	Ledger     = "deployment-operations"
+	Prefix     = "rg-k8s-preview"
 )
 
 var uuid = regexp.MustCompile("^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$")
@@ -42,9 +43,13 @@ type Request struct {
 	Expires        string `json:",omitempty"`
 	EnrollmentKey  string `json:",omitempty"`
 	PetName        string `json:",omitempty"`
+	DNSZone        string `json:",omitempty"`
 }
 
 func (q Request) Valid() bool {
+	if q.DNSZone != "" && (q.DNSZone != Zone || q.PetName == "") {
+		return false
+	}
 	if q.PetName != "" && !ValidPet(q.PetName) {
 		return false
 	}
@@ -64,7 +69,14 @@ func (q Request) Name() string {
 	}
 	return "prv-" + strings.ReplaceAll(q.ID, "-", "")[:12]
 }
-func (q Request) Key() string { return Prefix + "/instance-" + q.ID + ".tfstate" }
+func (q Request) ZoneName() string {
+	if q.DNSZone == "" {
+		return LegacyZone
+	}
+	return q.DNSZone
+}
+func (q Request) Host() string { return q.Name() + "." + q.ZoneName() }
+func (q Request) Key() string  { return Prefix + "/instance-" + q.ID + ".tfstate" }
 func (q Request) Operation() string {
 	if q.Destroy {
 		return q.ID + "-destroy"

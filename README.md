@@ -62,11 +62,11 @@ Attach one to each workload and grant each pull access to its own ACR image.
 Treat job start permission as privileged. It can override a whole execution
 template. Keep the web app away from ARM job actions, Blob state and runner
 secrets. Scope permissions at the smallest practical level. In SOLUTION-Dev precreate the
-North Europe resource group `rg-k8s-preview-limsakone` and delegate
-`preview.solution.dev.pvarki.fi` to a separate zone in
-`FDF-PVARKI-SOLUTION-static`. Grant the runner Contributor on the preview
-group and DNS Zone Contributor on the child zone. The group and zone
-survive preview destruction. Leave subscription-wide permissions unset.
+North Europe resource group `rg-k8s-preview-limsakone`. Grant the runner
+Contributor on that group and DNS zone read plus A record read/write/delete
+on `solution.dev.pvarki.fi` in `FDF-PVARKI-SOLUTION-static`. These permissions
+cover all A records there. Preserve the legacy delegated zone and its
+runner grant for older deployments.
 
 ## Setup
 
@@ -87,7 +87,7 @@ survive preview destruction. Leave subscription-wide permissions unset.
    subject for per-user limits. All signed-in Workspace users can see each
    active preview and request its removal when actions are enabled. The
    portal records the creator and first requester by verified email. Keep secrets out of Git, logs and Terraform inputs.
-2. Run `psql "$SETUP_URL" -v ON_ERROR_STOP=1 -f db/001.sql -f db/002.sql -f db/003.sql -f db/004.sql -f db/005.sql` once as the
+2. Run `psql "$SETUP_URL" -v ON_ERROR_STOP=1 -f db/001.sql -f db/002.sql -f db/003.sql -f db/004.sql -f db/005.sql -f db/006.sql` once as the
    schema owner on an empty database. Give separate login users membership
    in the two NOLOGIN roles. Set each app's own TLS-verified `DATABASE_URL`
    through a secret reference. Neither login should own tables or inherit
@@ -119,12 +119,14 @@ survive preview destruction. Leave subscription-wide permissions unset.
 ## Deployment names
 
 New previews reserve a random adjective and animal when submitted, for
-example `happy-goat.preview.solution.dev.pvarki.fi`. The unique constraint
+example `happy-goat.solution.dev.pvarki.fi`. The unique constraint
 keeps names reserved after removal. The portal retries name collisions up
 to 32 times. UUIDs still identify the database row, ledger and state file.
 
-Apply migration 005 before rolling out the dispatcher and its pinned runner.
-Roll out the web app last so the previous dispatcher never sees a pet name.
+Apply migrations 005 and 006 before rolling out the dispatcher and its pinned runner.
+Roll out the web app last after the old dispatcher has stopped. New submissions
+save the zone in the database and operation request. An omitted zone always
+means `preview.solution.dev.pvarki.fi`, including for existing pet names.
 Older requests omit the name and retain their original `prv-…` hostname.
 Keep the name-aware dispatcher and runner available for recovery and removal.
 
