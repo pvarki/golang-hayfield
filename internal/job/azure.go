@@ -11,6 +11,7 @@ import (
 	"github.com/Azure/azure-sdk-for-go/sdk/azidentity"
 	"io"
 	"net/http"
+	"net/url"
 	"reflect"
 	"sort"
 	"strings"
@@ -24,8 +25,9 @@ const storage = "https://storage.azure.com"
 var Conflict = errors.New("execution or reservation mismatch")
 
 type Azure struct {
-	cred azcore.TokenCredential
-	http *http.Client
+	AssetURL func(context.Context, Request) (string, error)
+	cred     azcore.TokenCredential
+	http     *http.Client
 }
 
 func New(id string) (*Azure, error) {
@@ -33,7 +35,7 @@ func New(id string) (*Azure, error) {
 		return nil, errors.New("managed identity client ID required")
 	}
 	cred, e := azidentity.NewManagedIdentityCredential(&azidentity.ManagedIdentityCredentialOptions{ID: azidentity.ClientID(id)})
-	return &Azure{cred, &http.Client{Timeout: 15 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}}, e
+	return &Azure{cred: cred, http: &http.Client{Timeout: 15 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}}, e
 }
 func (a *Azure) Token(ctx context.Context, resource string) (azcore.AccessToken, error) {
 	return a.cred.GetToken(ctx, policy.TokenRequestOptions{Scopes: []string{resource + "/.default"}})
@@ -81,6 +83,7 @@ func (a *Azure) call(ctx context.Context, method, url string, data any, etag str
 }
 
 type record struct {
+	URL         string `json:",omitempty"`
 	Digest, Run string
 	Claimed     bool
 }
@@ -88,6 +91,9 @@ type record struct {
 func ledgerURL(q Request) string {
 	return "https://" + Account + ".blob.core.windows.net/" + Ledger + "/preview/v1/" + q.Operation() + ".json"
 }
+
+var missing = errors.New("missing reservation")
+
 func (a *Azure) read(ctx context.Context, q Request) (record, string, error) {
 	r, e := a.call(ctx, "GET", ledgerURL(q), nil, "")
 	if e != nil {
@@ -95,6 +101,9 @@ func (a *Azure) read(ctx context.Context, q Request) (record, string, error) {
 	}
 	defer r.Body.Close()
 	var v record
+	if r.StatusCode == 404 {
+		return v, "", missing
+	}
 	if r.StatusCode != 200 {
 		return v, "", fmt.Errorf("read ledger: %d", r.StatusCode)
 	}
@@ -162,7 +171,21 @@ func (a *Azure) Start(ctx context.Context, q Request) (string, error) {
 	if !q.Valid() {
 		return "", Conflict
 	}
-	ok, e := a.write(ctx, q, record{Digest: q.Hash()}, "*")
+	v, _, e := a.read(ctx, q)
+	if !errors.Is(e, missing) {
+		return v.Run, e
+	}
+	next := record{Digest: q.Hash()}
+	if !q.Destroy {
+		if a.AssetURL == nil {
+			return "", Conflict
+		}
+		next.URL, e = a.AssetURL(ctx, q)
+		if e != nil {
+			return "", e
+		}
+	}
+	ok, e := a.write(ctx, q, next, "*")
 	if e != nil {
 		return "", e
 	}
@@ -180,15 +203,16 @@ func (a *Azure) Start(ctx context.Context, q Request) (string, error) {
 			if _, e = a.execution(ctx, q, result.Name); e != nil {
 				return result.Name, e
 			}
-			if e = a.bind(ctx, q, result.Name, false); e != nil {
+			if e = a.bind(ctx, q, result.Name, nil); e != nil {
 				return result.Name, e
 			}
 		}
 	}
-	v, _, e := a.read(ctx, q)
+	v, _, e = a.read(ctx, q)
 	return v.Run, e
 }
-func (a *Azure) bind(ctx context.Context, q Request, id string, claim bool) error {
+func (a *Azure) bind(ctx context.Context, q Request, id string, asset *string) error {
+	claim := asset != nil
 	for range 3 {
 		v, tag, e := a.read(ctx, q)
 		if e != nil {
@@ -202,6 +226,14 @@ func (a *Azure) bind(ctx context.Context, q Request, id string, claim bool) erro
 		}
 		v.Run = id
 		v.Claimed = claim
+		if claim && !q.Destroy {
+			u, err := url.Parse(v.URL)
+			if err != nil || u.Scheme != "https" || u.Host != "release-assets.githubusercontent.com" || u.User != nil {
+				return Conflict
+			}
+			*asset = v.URL
+			v.URL = ""
+		}
 		ok, e := a.write(ctx, q, v, tag)
 		if e != nil {
 			return e
@@ -212,18 +244,22 @@ func (a *Azure) bind(ctx context.Context, q Request, id string, claim bool) erro
 	}
 	return Conflict
 }
-func (a *Azure) Claim(ctx context.Context, q Request, id string) error {
+func (a *Azure) Claim(ctx context.Context, q Request, id string) (string, error) {
 	if !q.Valid() {
-		return Conflict
+		return "", Conflict
 	}
 	status, e := a.execution(ctx, q, id)
 	if e != nil {
-		return e
+		return "", e
 	}
 	if status != "Running" && status != "Processing" {
-		return Conflict
+		return "", Conflict
 	}
-	return a.bind(ctx, q, id, true)
+	var asset string
+	if err := a.bind(ctx, q, id, &asset); err != nil {
+		return "", err
+	}
+	return asset, nil
 }
 func (a *Azure) Poll(ctx context.Context, q Request, id string) (string, error) {
 	if !q.Valid() {
@@ -233,7 +269,7 @@ func (a *Azure) Poll(ctx context.Context, q Request, id string) (string, error) 
 	if e != nil {
 		return "", e
 	}
-	if e = a.bind(ctx, q, id, false); e != nil {
+	if e = a.bind(ctx, q, id, nil); e != nil {
 		return "", e
 	}
 	if status == "Succeeded" {

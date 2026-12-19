@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -11,6 +12,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"time"
 
@@ -70,19 +72,13 @@ func execute(ctx context.Context) error {
 	if e != nil {
 		return e
 	}
-	if e = a.Claim(ctx, q, os.Getenv("CONTAINER_APP_JOB_EXECUTION_NAME")); e != nil {
+	url, e := a.Claim(ctx, q, os.Getenv("CONTAINER_APP_JOB_EXECUTION_NAME"))
+	if e != nil {
 		return e
 	}
 	key := strings.TrimSpace(os.Getenv("TF_VAR_SSH_PUBLIC_KEY"))
 	if key == "" {
 		return errors.New("missing public key")
-	}
-	url := ""
-	if !q.Destroy {
-		url, e = q.Build.DownloadURL(ctx, os.Getenv("ASSET_TOKEN"))
-		if e != nil {
-			return e
-		}
 	}
 	listener, e := net.Listen("tcp", "127.0.0.1:0")
 	if e != nil {
@@ -101,7 +97,9 @@ func execute(ctx context.Context) error {
 		"TF_VAR_GHCR_USER=", "TF_VAR_GHCR_TOKEN=", "TF_VAR_PACKAGE_URL=" + url, "TF_VAR_PACKAGE_SHA=" + strings.TrimPrefix(q.Build.Digest, "sha256:"), "TF_VAR_SIGNER=" + q.Build.Signer(), "TF_VAR_UI_THEME=fdf"}
 	return terraform(q, filepath.Join(dir, "preview.tfplan"), func(expected int, args ...string) error {
 		log.Printf("terraform %s", args[0])
-		cmd := exec.CommandContext(ctx, "/usr/local/bin/terraform", args...)
+		cmd := exec.CommandContext(ctx, "/usr/local/bin/terraform", append(args, "-no-color")...)
+		var diagnostics bytes.Buffer
+		cmd.Stderr = &diagnostics
 		cmd.Env = env
 		// Plan output, diagnostics and the short-lived URL must stay out of logs.
 		err := cmd.Run()
@@ -109,7 +107,8 @@ func execute(ctx context.Context) error {
 			if err == nil {
 				return errors.New("empty destroy plan requires reconciliation")
 			}
-			return fmt.Errorf("terraform %s failed: %w", args[0], err)
+			codes := regexp.MustCompile(`AuthorizationFailed|InvalidResourceReference|ResourceNotFound|ResourceGroupNotFound|AuthenticationFailed|AuthorizationPermissionMismatch|PermissionDenied|InvalidParameter|SkuNotAvailable|OperationNotAllowed|[A-Za-z]+QuotaExceeded|[A-Za-z]+NotRegistered|Forbidden|terraform-provider-azurerm|failed to acquire state lock|status (?:code )?[0-9]{3}|[0-9]{3} \([A-Za-z ]+\)|[Pp]ermission denied|[Ii]nvalid value for input variable|[Mm]anaged [Ii]dentity|[Uu]nsupported argument|[Rr]equired variable not set|[Ee]rror acquiring the state lock`).FindAllString(diagnostics.String(), 10)
+			return fmt.Errorf("terraform %s failed: %w (%v)", args[0], err, codes)
 		}
 		return nil
 	})

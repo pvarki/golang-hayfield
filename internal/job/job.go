@@ -14,9 +14,9 @@ const (
 	Order    = "a20cc10d-ef06-4cbf-a7f4-0fdbd84f989e"
 	Solution = "3847d867-f225-4c32-9e3e-38573a7bc5fd"
 	Tenant   = "292a87c5-55cf-4187-96c2-80c925155ac4"
-	Zone     = "solution.dev.pvarki.fi"
+	Zone     = "preview.solution.dev.pvarki.fi"
 	Account  = "arkitfstate"
-	State    = "deliveries"
+	State    = "limsakone-state"
 	Ledger   = "deployment-operations"
 	Prefix   = "rg-k8s-preview"
 )
@@ -81,8 +81,5 @@ func (q Request) Template() Template {
 	raw, _ := json.Marshal(q)
 	env := []Env{{Name: "PREVIEW_REQUEST", Value: string(raw)}}
 	env = append(env, Env{Name: "TF_VAR_SSH_PUBLIC_KEY", Secret: "ssh-public-key"})
-	if !q.Destroy {
-		env = append(env, Env{Name: "ASSET_TOKEN", Secret: "asset-token"})
-	}
 	return Template{Containers: []Container{{"deploy", q.Image, []string{"/runner"}, []string{"execute"}, env, Resources{1, "2Gi"}}}}
 }

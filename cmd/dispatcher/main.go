@@ -71,6 +71,9 @@ func (w worker) step(ctx context.Context) error {
 		if _, e := tx.ExecContext(ctx, "UPDATE previews SET state=$2,message=$3,due=clock_timestamp()+make_interval(secs=>$4),deployed=$5 WHERE id=$1", id, next, msg, delay, deployed); e != nil {
 			return e
 		}
+		if next != state {
+			log.Printf("preview %s %s -> %s", id, state, next)
+		}
 		return tx.Commit()
 	}
 	if state == "Queued" {
@@ -185,6 +188,13 @@ func main() {
 	a, e := job.New(id)
 	if e != nil {
 		log.Fatal(e)
+	}
+	a.AssetURL = func(ctx context.Context, q job.Request) (string, error) {
+		token, err := gh.Token(ctx)
+		if err != nil {
+			return "", source.Unavailable
+		}
+		return q.Build.DownloadURL(ctx, token)
 	}
 	w := worker{db, target, gh.Resolve, a, healthy}
 	if os.Getenv("DISPATCH_ENABLED") != "true" {

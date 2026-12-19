@@ -28,7 +28,8 @@ func TestLostStartClaimAndRecovery(t *testing.T) {
 	posts := 0
 	status := "Running"
 	template := q.Template()
-	a := Azure{fakeToken{}, &http.Client{Transport: transport(func(r *http.Request) (*http.Response, error) {
+	const asset = "https://release-assets.githubusercontent.com/example?sig=temporary"
+	a := Azure{AssetURL: func(context.Context, Request) (string, error) { return asset, nil }, cred: fakeToken{}, http: &http.Client{Transport: transport(func(r *http.Request) (*http.Response, error) {
 		code := 200
 		body := ""
 		switch {
@@ -48,6 +49,9 @@ func TestLostStartClaimAndRecovery(t *testing.T) {
 			}
 		case r.URL.String() == ledgerURL(q):
 			body = blob
+			if blob == "" {
+				code = 404
+			}
 		default:
 			b, _ := json.Marshal(map[string]any{"name": "deploy-123", "properties": map[string]any{"status": status, "template": template}})
 			body = string(b)
@@ -66,10 +70,10 @@ func TestLostStartClaimAndRecovery(t *testing.T) {
 		t.Fatal("unclaimed success")
 	}
 	status = "Running"
-	if e := a.Claim(ctx, q, "deploy-123"); e != nil {
+	if url, e := a.Claim(ctx, q, "deploy-123"); e != nil || url != asset || strings.Contains(blob, "temporary") {
 		t.Fatal(e)
 	}
-	if e := a.Claim(ctx, q, "deploy-123"); !errors.Is(e, Conflict) {
+	if _, e := a.Claim(ctx, q, "deploy-123"); !errors.Is(e, Conflict) {
 		t.Fatal("duplicate claim")
 	}
 	if id, e := a.Start(ctx, q); id != "deploy-123" || e != nil || posts != 1 {
