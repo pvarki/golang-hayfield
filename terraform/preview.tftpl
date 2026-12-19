@@ -49,7 +49,7 @@ tar xzf archive --strip-components=1 --no-same-owner -C src
 (
   cd src
   git init -q
-  task --yes zarf:package:cloud ZARF_CONNECTED=true ZARF_PACKAGE_VERSION=0.0.0-tip.${HEAD_SHA}
+  TASK_X_REMOTE_TASKFILES=1 task --yes zarf:package:cloud ZARF_CONNECTED=true ZARF_PACKAGE_VERSION=0.0.0-tip.${HEAD_SHA}
 )
 mv src/zarf-package-opendefence-cloud-amd64-0.0.0-tip.${HEAD_SHA}.tar.zst package.tar.zst
 %{ endif ~}

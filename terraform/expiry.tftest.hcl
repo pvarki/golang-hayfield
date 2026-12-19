@@ -78,7 +78,7 @@ run "tip" {
     SIGNER             = ""
   }
   assert {
-    condition     = alltrue([for expected in ["task --yes zarf:package:cloud ZARF_CONNECTED=true", var.DEPLOYMENT_POINTER, "package deploy package.tar.zst --connected", "sha256sum -c"] : strcontains(base64decode(local.node_userdata), expected)]) && !strcontains(base64decode(local.node_userdata), "package verify")
+    condition     = alltrue([for expected in ["TASK_X_REMOTE_TASKFILES=1 task --yes zarf:package:cloud ZARF_CONNECTED=true", var.DEPLOYMENT_POINTER, "package deploy package.tar.zst --connected", "sha256sum -c"] : strcontains(base64decode(local.node_userdata), expected)]) && !strcontains(base64decode(local.node_userdata), "package verify")
     error_message = "TIP must check the pinned source, build online and deploy connected."
   }
 }
