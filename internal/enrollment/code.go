@@ -15,12 +15,13 @@ import (
 	"github.com/pvarki/golang-limsakone/internal/job"
 )
 
+var legacyName = regexp.MustCompile("^prv-[0-9a-f]{12}$")
 var codeFormat = regexp.MustCompile("^[A-Z0-9]{12}$")
 
 type Signer func(context.Context, string, [sha256.Size]byte) ([]byte, error)
 
-func (sign Signer) Code(ctx context.Context, id, version, issuer string) (string, error) {
-	if uuid.Validate(id) != nil || len(id) != 36 || !versionID.MatchString(version) {
+func (sign Signer) Code(ctx context.Context, name, version, issuer string) (string, error) {
+	if (!job.ValidPet(name) && !legacyName.MatchString(name)) || !versionID.MatchString(version) {
 		return "", invalid
 	}
 	enc := base64.RawURLEncoding.EncodeToString
@@ -34,7 +35,7 @@ func (sign Signer) Code(ctx context.Context, id, version, issuer string) (string
 	if err != nil {
 		return "", err
 	}
-	base := "https://" + (job.Request{ID: id}).Name() + "." + job.Zone + "/api/v1/token/"
+	base := "https://" + name + "." + job.Zone + "/api/v1/token/"
 	jwt := msg + "." + enc(sig)
 	var exchanged struct{ JWT string }
 	if !post(ctx, base+"jwt/exchange", "", map[string]string{"jwt": jwt}, &exchanged) || exchanged.JWT == "" {

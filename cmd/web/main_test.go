@@ -114,7 +114,7 @@ func TestWorkspaceList(t *testing.T) {
 	defer db.Close()
 	db.SetMaxOpenConns(1)
 	for _, table := range []string{"sessions", "previews"} {
-		if _, err = db.Exec("CREATE TEMP TABLE " + table + " (LIKE public." + table + " INCLUDING DEFAULTS)"); err != nil {
+		if _, err = db.Exec("CREATE TEMP TABLE " + table + " (LIKE public." + table + " INCLUDING ALL)"); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -158,13 +158,13 @@ func TestWorkspaceList(t *testing.T) {
 	}
 	version := strings.Repeat("a", 32)
 	var id string
-	if err = db.QueryRow("UPDATE previews SET state='Ready', enrollment_version=$1 WHERE owner_id='alice' RETURNING id", version).Scan(&id); err != nil {
+	if err = db.QueryRow("UPDATE previews SET state='Ready', enrollment_version=$1, pet_name='happy-goat' WHERE owner_id='alice' RETURNING id", version).Scan(&id); err != nil {
 		t.Fatal(err)
 	}
 	calls := 0
 	s.issue = func(_ context.Context, got, v, issuer string) (string, error) {
 		calls++
-		if got != id || v != version || issuer != "order.dev.pvarki.fi" {
+		if got != "happy-goat" || v != version || issuer != "order.dev.pvarki.fi" {
 			t.Fatal("wrong enrollment target")
 		}
 		return "ABC123XYZ789", nil
@@ -177,7 +177,7 @@ func TestWorkspaceList(t *testing.T) {
 		r.AddCookie(&http.Cookie{Name: session, Value: "bob-session"})
 		w := httptest.NewRecorder()
 		s.handler().ServeHTTP(w, r)
-		if w.Code != want || w.Header().Get("Cache-Control") != "no-store" || strings.Contains(w.Body.String(), "/login?code=ABC123XYZ789") != (want == 200) {
+		if w.Code != want || w.Header().Get("Cache-Control") != "no-store" || strings.Contains(w.Body.String(), "https://happy-goat.preview.solution.dev.pvarki.fi/login?code=ABC123XYZ789") != (want == 200) {
 			t.Fatal(w.Code, w.Body.String())
 		}
 	}
@@ -186,7 +186,7 @@ func TestWorkspaceList(t *testing.T) {
 		update string
 		status int
 	}{
-		{"owner_id='bob',state='Starting'", 403}, {"state='Ready',stop=true", 403}, {"stop=false", 200}, {"enrollment_version=NULL", 403},
+		{"owner_id='bob',source='test',state='Starting'", 403}, {"state='Ready',stop=true", 403}, {"stop=false", 200}, {"enrollment_version=NULL", 403},
 	} {
 		if _, err = db.Exec("UPDATE previews SET "+tc.update+" WHERE id=$1", id); err != nil {
 			t.Fatal(err)

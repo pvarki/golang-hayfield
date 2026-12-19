@@ -88,7 +88,7 @@ survive preview destruction. Leave subscription-wide permissions unset.
    subject for per-user limits. All signed-in Workspace users can see each
    active preview and request its removal when actions are enabled. The
    portal records the creator and first requester by verified email. Keep secrets out of Git, logs and Terraform inputs.
-2. Run `psql "$SETUP_URL" -v ON_ERROR_STOP=1 -f db/001.sql -f db/002.sql -f db/003.sql -f db/004.sql` once as the
+2. Run `psql "$SETUP_URL" -v ON_ERROR_STOP=1 -f db/001.sql -f db/002.sql -f db/003.sql -f db/004.sql -f db/005.sql` once as the
    schema owner on an empty database. Give separate login users membership
    in the two NOLOGIN roles. Set each app's own TLS-verified `DATABASE_URL`
    through a secret reference. Neither login should own tables or inherit
@@ -116,6 +116,18 @@ survive preview destruction. Leave subscription-wide permissions unset.
    `arkidevcr-f5eggaemh3b7fva6.azurecr.io`. Set `DISPATCH_ENABLED=true`
    only after checking permissions and capacity. Set web `AZURE_CLIENT_ID` to its own managed
    identity client ID. One owner is limited to two active previews, ten globally.
+
+## Deployment names
+
+New previews reserve a random adjective and animal when submitted, for
+example `happy-goat.preview.solution.dev.pvarki.fi`. The unique constraint
+keeps names reserved after removal. The portal retries name collisions up
+to 32 times. UUIDs still identify the database row, ledger and state file.
+
+Apply migration 005 before rolling out the dispatcher and its pinned runner.
+Roll out the web app last so the previous dispatcher never sees a pet name.
+Older requests omit the name and retain their original `prv-…` hostname.
+Keep the name-aware dispatcher and runner available for recovery and removal.
 
 ## First admin enrollment
 

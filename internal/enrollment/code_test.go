@@ -61,7 +61,7 @@ func TestEnrollment(t *testing.T) {
 	calls := 0
 	http.DefaultTransport = roundTrip(func(r *http.Request) (*http.Response, error) {
 		calls++
-		if r.Method != "POST" || r.URL.Scheme != "https" || r.URL.Host != "prv-a20cc10def06."+job.Zone {
+		if r.Method != "POST" || r.URL.Scheme != "https" || r.URL.Host != "happy-goat."+job.Zone {
 			t.Fatal(r.URL)
 		}
 		data, _ := io.ReadAll(r.Body)
@@ -103,16 +103,16 @@ func TestEnrollment(t *testing.T) {
 		}
 		return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(body))}, nil
 	})
-	if code, err := sign.Code(t.Context(), job.Order, version, "order.dev.pvarki.fi"); err != nil || code != "ABC123XYZ789" || calls != 2 {
+	if code, err := sign.Code(t.Context(), "happy-goat", version, "order.dev.pvarki.fi"); err != nil || code != "ABC123XYZ789" || calls != 2 {
 		t.Fatal("exchange failed", err)
 	}
 	http.DefaultTransport = roundTrip(func(r *http.Request) (*http.Response, error) {
-		if r.URL.Host != "prv-a20cc10def06."+job.Zone {
+		if r.URL.Host != "happy-goat."+job.Zone {
 			t.Fatal("followed redirect")
 		}
 		return &http.Response{StatusCode: 307, Header: http.Header{"Location": {"https://example.invalid/"}}, Body: http.NoBody}, nil
 	})
-	if _, err := sign.Code(t.Context(), job.Order, version, "order.dev.pvarki.fi"); err == nil {
+	if _, err := sign.Code(t.Context(), "happy-goat", version, "order.dev.pvarki.fi"); err == nil {
 		t.Fatal("accepted redirect")
 	}
 }

@@ -128,3 +128,21 @@ func TestEnrollmentRequestBinding(t *testing.T) {
 		t.Fatal("missing public key in immutable request")
 	}
 }
+
+func TestPetNameCompatibility(t *testing.T) {
+	q := testRequest()
+	if !q.Valid() || q.Name() != "prv-a20cc10def06" || strings.Contains(q.Template().Containers[0].Env[0].Value, "PetName") {
+		t.Fatal("legacy preview changed")
+	}
+	legacy := q
+	q.PetName = "happy-goat"
+	if !q.Valid() || q.Name() != "happy-goat" || q.Hash() == legacy.Hash() || q.Key() != legacy.Key() || q.Operation() != legacy.Operation() {
+		t.Fatal("name must bind the job without moving state")
+	}
+	for _, bad := range []string{"happy-kid", "prv-abc", "bad.name", "happy-goat.example", "/goat", "Happy-Goat", "a-b-c", "a-" + strings.Repeat("b", 16)} {
+		q.PetName = bad
+		if q.Valid() {
+			t.Errorf("accepted %q", bad)
+		}
+	}
+}

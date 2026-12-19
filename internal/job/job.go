@@ -23,6 +23,7 @@ const (
 )
 
 var uuid = regexp.MustCompile("^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$")
+var pet = regexp.MustCompile("^[a-z]{1,15}-[a-z]{1,15}$")
 var jobPath = regexp.MustCompile("^/subscriptions/" + Order + "/resourceGroups/[a-zA-Z0-9_-]+/providers/Microsoft[.]App/jobs/[a-z][a-z0-9-]{0,31}$")
 var image = regexp.MustCompile("^arkidevcr-f5eggaemh3b7fva6[.]azurecr[.]io/[a-z0-9._/-]+@sha256:[0-9a-f]{64}$")
 
@@ -40,9 +41,13 @@ type Request struct {
 	RequireChanges bool
 	Expires        string `json:",omitempty"`
 	EnrollmentKey  string `json:",omitempty"`
+	PetName        string `json:",omitempty"`
 }
 
 func (q Request) Valid() bool {
+	if q.PetName != "" && !ValidPet(q.PetName) {
+		return false
+	}
 	if q.Expires != "" {
 		if _, err := time.Parse(time.DateOnly, q.Expires); err != nil {
 			return false
@@ -50,8 +55,16 @@ func (q Request) Valid() bool {
 	}
 	return q.Target.Valid() && q.Build.Valid() && uuid.MatchString(q.ID) && (!q.RequireChanges || q.Destroy)
 }
-func (q Request) Name() string { return "prv-" + strings.ReplaceAll(q.ID, "-", "")[:12] }
-func (q Request) Key() string  { return Prefix + "/instance-" + q.ID + ".tfstate" }
+func ValidPet(name string) bool {
+	return pet.MatchString(name) && !strings.HasSuffix(name, "-kid") && !strings.HasPrefix(name, "prv-")
+}
+func (q Request) Name() string {
+	if q.PetName != "" {
+		return q.PetName
+	}
+	return "prv-" + strings.ReplaceAll(q.ID, "-", "")[:12]
+}
+func (q Request) Key() string { return Prefix + "/instance-" + q.ID + ".tfstate" }
 func (q Request) Operation() string {
 	if q.Destroy {
 		return q.ID + "-destroy"

@@ -57,8 +57,8 @@ func TestPostgresPreview(t *testing.T) {
 			t.Fatal(e)
 		}
 	}
-	var id string
-	if e := app.QueryRow("SELECT id FROM previews WHERE state!='Removed'").Scan(&id); e != nil {
+	var id, pet string
+	if e := app.QueryRow("SELECT id,pet_name FROM previews WHERE state!='Removed'").Scan(&id, &pet); e != nil {
 		t.Fatal(e)
 	}
 	check := func(expected string) {
@@ -75,6 +75,9 @@ func TestPostgresPreview(t *testing.T) {
 		}
 	}
 	check("Creating")
+	if _, err := app.Exec("INSERT INTO previews(owner_id,source,revision,digest,pet_name) SELECT 'other',source,revision,digest,pet_name FROM previews WHERE id=$1", id); err == nil {
+		t.Fatal("duplicate name accepted")
+	}
 	check("Creating")
 	check("Starting")
 	check("Ready")
@@ -97,7 +100,7 @@ func TestPostgresPreview(t *testing.T) {
 	check("Removing")
 	check("Removing")
 	check("Removed")
-	if len(remote.started) != 2 || remote.started[0].Expires != "2030-01-19" || remote.started[1].Expires != "2030-01-19" || remote.started[0].Key() != remote.started[1].Key() || !remote.started[1].RequireChanges || remote.started[1].Target != target {
+	if len(remote.started) != 2 || !job.ValidPet(pet) || remote.started[0].Name() != pet || remote.started[1].Name() != pet || remote.started[0].Expires != "2030-01-19" || remote.started[1].Expires != "2030-01-19" || remote.started[0].Key() != remote.started[1].Key() || !remote.started[1].RequireChanges || remote.started[1].Target != target {
 		t.Fatal(remote.started)
 	}
 }
