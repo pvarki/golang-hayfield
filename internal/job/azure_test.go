@@ -1,0 +1,86 @@
+package job
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"github.com/Azure/azure-sdk-for-go/sdk/azcore"
+	"github.com/Azure/azure-sdk-for-go/sdk/azcore/policy"
+	"github.com/pvarki/golang-limsakone/internal/source"
+	"io"
+	"net/http"
+	"strings"
+	"testing"
+)
+
+type fakeToken struct{}
+
+func (fakeToken) GetToken(context.Context, policy.TokenRequestOptions) (azcore.AccessToken, error) {
+	return azcore.AccessToken{Token: "test"}, nil
+}
+
+type transport func(*http.Request) (*http.Response, error)
+
+func (f transport) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
+func TestLostStartClaimAndRecovery(t *testing.T) {
+	q := Request{ID: Order, Target: Target{JobID: "/subscriptions/" + Order + "/resourceGroups/test/providers/Microsoft.App/jobs/deploy", Image: "arkidevcr-f5eggaemh3b7fva6.azurecr.io/test@sha256:" + strings.Repeat("a", 64), RunnerID: Solution}, Build: source.Build{Source: "main", SHA: strings.Repeat("a", 40), Digest: "sha256:" + strings.Repeat("b", 64), Version: "2026.12.6", AssetID: 2, RunID: 3}}
+	var blob string
+	posts := 0
+	status := "Running"
+	template := q.Template()
+	a := Azure{fakeToken{}, &http.Client{Transport: transport(func(r *http.Request) (*http.Response, error) {
+		code := 200
+		body := ""
+		switch {
+		case r.Method == "POST":
+			posts++
+			return nil, errors.New("response lost")
+		case r.Method == "PUT":
+			if r.Header.Get("If-None-Match") == "*" && blob != "" {
+				code = 409
+			} else {
+				if blob != "" && r.Header.Get("If-Match") != "etag" {
+					t.Fatal("missing condition")
+				}
+				raw, _ := io.ReadAll(r.Body)
+				blob = string(raw)
+				code = 201
+			}
+		case r.URL.String() == ledgerURL(q):
+			body = blob
+		default:
+			b, _ := json.Marshal(map[string]any{"name": "deploy-123", "properties": map[string]any{"status": status, "template": template}})
+			body = string(b)
+		}
+		return &http.Response{StatusCode: code, Header: http.Header{"Etag": {"etag"}}, Body: io.NopCloser(strings.NewReader(body))}, nil
+	})}}
+	ctx := t.Context()
+	if _, e := a.Start(ctx, q); e == nil {
+		t.Fatal("expected ambiguous response")
+	}
+	if id, e := a.Start(ctx, q); id != "" || e != nil {
+		t.Fatal(id, e)
+	}
+	status = "Succeeded"
+	if _, e := a.Poll(ctx, q, "deploy-123"); !errors.Is(e, Conflict) {
+		t.Fatal("unclaimed success")
+	}
+	status = "Running"
+	if e := a.Claim(ctx, q, "deploy-123"); e != nil {
+		t.Fatal(e)
+	}
+	if e := a.Claim(ctx, q, "deploy-123"); !errors.Is(e, Conflict) {
+		t.Fatal("duplicate claim")
+	}
+	if id, e := a.Start(ctx, q); id != "deploy-123" || e != nil || posts != 1 {
+		t.Fatal(id, e, posts)
+	}
+	status = "Succeeded"
+	if s, e := a.Poll(ctx, q, "deploy-123"); s != status || e != nil {
+		t.Fatal(s, e)
+	}
+	template.Containers[0].Image = "other"
+	if _, e := a.Poll(ctx, q, "deploy-123"); !errors.Is(e, Conflict) {
+		t.Fatal("wrong image accepted")
+	}
+}

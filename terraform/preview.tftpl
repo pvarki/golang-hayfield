@@ -1,0 +1,32 @@
+#!/bin/bash
+set -euo pipefail
+umask 077
+export HOME=/root
+apt-get -o DPkg::Lock::Timeout=300 update
+apt-get -o DPkg::Lock::Timeout=300 install -y ca-certificates curl jq
+work=$(mktemp -d)
+trap 'rm -r "$work"' EXIT
+cd "$work"
+# The URL authorizes only this asset and expires shortly. Download before cluster setup.
+curl --fail --silent --retry 4 -o package.tar.zst "$(echo '${PACKAGE_URL}' | base64 -d)"
+echo "${PACKAGE_SHA}  package.tar.zst" | sha256sum -c -
+curl -fsSL --retry 4 https://github.com/zarf-dev/zarf/releases/download/v0.77.0/zarf_v0.77.0_Linux_amd64 -o zarf
+echo '7e335ffe9861d6ce254d75b31fde9c96c0fa83469c82cd20228b27e63d18dd85  zarf' | sha256sum -c -
+chmod 700 zarf
+./zarf package verify package.tar.zst --certificate-identity '${SIGNER}' --certificate-oidc-issuer https://token.actions.githubusercontent.com
+echo 'fs.inotify.max_user_watches=524288
+fs.inotify.max_user_instances=512' > /etc/sysctl.d/99-inotify.conf
+sysctl --system >/dev/null
+mkdir -p /etc/rancher/k3s
+cat >/etc/rancher/k3s/config.yaml <<CFG
+tls-san:
+  - ${DEPLOYMENT_DNS}
+kube-apiserver-arg: "service-node-port-range=1024-32767"
+CFG
+curl -fsSL --retry 4 https://get.k3s.io | INSTALL_K3S_VERSION='${K3S_VERSION}' INSTALL_K3S_EXEC='--disable=traefik' sh -
+export KUBECONFIG=/etc/rancher/k3s/k3s.yaml
+until k3s kubectl get nodes --no-headers | grep -q Ready; do sleep 3; done
+k3s kubectl wait --for=condition=Ready node --all --timeout=180s
+./zarf package deploy package.tar.zst --connected --confirm \
+ --set-variables OPENDEFENCE_HOST=${DEPLOYMENT_DNS},LETSENCRYPT_ENVIRONMENT=production,UI_THEME=fdf
+k3s kubectl rollout status deployment/rmapi -n opendefence-system --timeout=600s

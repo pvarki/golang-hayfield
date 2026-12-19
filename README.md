@@ -1,0 +1,114 @@
+# Limsakone
+
+Development preview portal for OpenDefence. Google Workspace members at
+`opendefence.fi` can deploy the signed online package for the exact current
+platform main commit. No approvals, scheduling or automatic expiration.
+Use **Destroy** when finished. Azure rollout is pending.
+
+## Try the resolver without deploying
+
+With Go 1.27.4 and permission to read the private platform repository, run
+
+```sh
+GH_TOKEN="$(gh auth token)" go run ./cmd/resolve
+```
+
+The command only reads GitHub. It checks the main ref, the matching successful
+release workflow run, CalVer tag and online archive uploaded by Actions.
+It prints the **release archive** SHA-256, which differs from the OCI digest.
+No older release is selected while a new build is pending.
+
+## Architecture
+
+Three separate user-assigned managed identities in FDF-PVARKI-ORDER-Dev.
+Attach one to each workload and grant each pull access to its own ACR image.
+
+| Workload | Identity | Permissions |
+|---|---|---|
+| web, HTTPS port 8080 | id-pvarki-preview-web | preview_web DB role and its own Key Vault secrets |
+| dispatcher, no ingress, minimum one replica | id-pvarki-preview-dispatcher | preview_dispatcher DB role, its GitHub credentials, Container Apps Jobs Operator on the one job and Storage Blob Data Contributor on the ledger |
+| runner, manual ACA job | id-pvarki-deployment-dev | Reader on the job, Storage Blob Data Contributor on state and ledger, deployment rights in FDF-PVARKI-SOLUTION-Dev, its own secret references |
+
+Treat job start permission as privileged. It can override a whole execution
+template. Keep the web app away from ARM job actions, Blob state and runner
+secrets. Scope permissions at the smallest practical level. The Terraform
+root creates resource groups and writes DNS records in the target subscription.
+Review any subscription-wide role before granting it. For stronger isolation
+use dedicated storage accounts or container-scoped access. Existing state in
+`deliveries` is sensitive.
+
+## Setup
+
+1. Bind `order.dev.pvarki.fi` to the web app with HTTPS in the ORDER-Dev
+   `dev.pvarki.fi` zone. Set the Google OAuth audience to Internal and create
+   a Web application with redirect URI
+   `https://order.dev.pvarki.fi/oidc/callback`. Use scopes `openid email`.
+   Set `GOOGLE_CLIENT_ID` and reference the Key Vault secret
+   `limsakone-google-client-secret` via ACA as `GOOGLE_CLIENT_SECRET`.
+   The default `PUBLIC_ORIGIN` is `https://order.dev.pvarki.fi`.
+   Use separate OAuth clients for other origins. The server verifies the
+   signed Workspace domain, nonce, issuer and audience and uses the Google
+   subject for ownership. Keep secrets out of Git, logs and Terraform inputs.
+2. Run `psql "$SETUP_URL" -v ON_ERROR_STOP=1 -f db/001.sql` once as the
+   schema owner on an empty database. Give separate login users membership
+   in the two NOLOGIN roles. Set each app's own TLS-verified `DATABASE_URL`
+   through a secret reference. Neither login should own tables or inherit
+   the other role.
+3. For each app provide its own `GITHUB_APP_ID`, `GITHUB_INSTALLATION_ID`
+   and PEM `GITHUB_APP_KEY`. Install on pvarki/opendefence-platform only.
+   Grant read access to Contents, Pull requests and Actions.
+4. Create the private `deployment-operations` ledger container alongside
+   `deliveries` in `arkitfstate`. Disable lifecycle deletion on the ledger.
+   The new UUID-based workspaces are reserved for this service. Do not
+   point other pipelines at them. No legacy instance adoption.
+5. Configure a manual job with one replica, one completion, zero retries,
+   7200 seconds timeout, 1 CPU and 2 GiB. Define ACA secrets `ssh-public-key`
+   and `asset-token` (fine-grained read-only Contents token for the platform
+   repository) via Key Vault. No default job arguments. The runner requires
+   a matching request and conditional execution claim. A signed temporary
+   GitHub download URL reaches VM user data and Terraform state. Only the
+   pinned archive can be downloaded with it. Treat state as confidential.
+6. Set dispatcher `AZURE_CLIENT_ID` and `RUNNER_CLIENT_ID` to the respective
+   managed identity client IDs, `JOB_ID` to the ORDER-Dev resource ID and
+   `RUNNER_IMAGE` to the approved digest in
+   `arkidevcr-f5eggaemh3b7fva6.azurecr.io`. Set `DISPATCH_ENABLED=true`
+   only after checking permissions and capacity. The web app needs none of
+   these settings. One owner is limited to two active previews, ten globally.
+
+## Build and test
+
+```sh
+go vet ./...
+go test -race ./...
+# Optional. Use a disposable database initialized with db/001.sql.
+TEST_DATABASE_URL="$SETUP_URL" go test -count=1 ./cmd/dispatcher
+# Optional authenticated read. Downloads and hashes the live release archive.
+LIMSA_TEST_GITHUB_TOKEN="$(gh auth token)" go test -count=1 ./internal/source
+# The sibling checkout must contain the reviewed k8s infrastructure commit.
+scripts/root.sh ../terraform-k8s-deployment
+for target in web dispatcher runner; do
+  docker buildx build --platform linux/amd64 --load --target "$target" -t "preview-$target:local" .
+done
+```
+
+The root script requires a clean build/root directory. It selects only the
+pinned infrastructure files and replaces expiry tags. Preview bootstrap uses
+the release archive, verifies its digest and Zarf signer, then deploys in
+connected mode. No PR-controlled Terraform, shell parameters or runner image.
+The VM needs outbound access. Review the upstream ingress rules, including
+SSH, and restrict to development networks before rollout.
+
+## Recovery
+
+Each instance owns a unique state key. The worker locks a row for each
+step. A conditional create on a permanent Blob grants exactly one start
+attempt per operation. The runner verifies its execution template and claims
+that blob before running Terraform. A lost start response can recover from
+the claim. If no claim arrives, inspect ARM execution history and logs
+against the immutable operations row. Never delete a reservation to retry.
+A rejected or ambiguous start without an execution name requires operator
+reconciliation. Stop during create waits for a verified terminal result.
+Destroy uses the saved runner, job and workspace without resolving GitHub.
+Keep old digests available. Reconcile failed removal against state and Azure
+resources. A previously successful deployment requires a nonempty destroy
+plan. No automatic replay, rollback, migration or forced unlock.

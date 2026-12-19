@@ -1,0 +1,24 @@
+variable "PACKAGE_URL" {
+  type      = string
+  sensitive = true
+}
+variable "PACKAGE_SHA" {
+  type = string
+  validation {
+    condition     = can(regex("^[a-f0-9]{64}$", var.PACKAGE_SHA))
+    error_message = "Expected an archive SHA-256."
+  }
+}
+variable "SIGNER" {
+  type = string
+}
+
+locals {
+  node_userdata = base64encode(templatefile("${path.module}/preview.tftpl", {
+    DEPLOYMENT_DNS = trimsuffix(azurerm_dns_a_record.node.fqdn, ".")
+    K3S_VERSION    = var.K3S_VERSION
+    PACKAGE_URL    = base64encode(var.PACKAGE_URL)
+    PACKAGE_SHA    = var.PACKAGE_SHA
+    SIGNER         = var.SIGNER
+  }))
+}

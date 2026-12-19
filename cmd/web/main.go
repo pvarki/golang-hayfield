@@ -1,0 +1,252 @@
+package main
+
+import (
+	"context"
+	"crypto/rand"
+	"crypto/sha256"
+	"database/sql"
+	_ "embed"
+	"encoding/base64"
+	"html/template"
+	"log"
+	"net/http"
+	"net/url"
+	"os"
+	"time"
+
+	"github.com/coreos/go-oidc/v3/oidc"
+	"github.com/pvarki/golang-limsakone/internal/job"
+	"github.com/pvarki/golang-limsakone/internal/source"
+	"github.com/pvarki/golang-limsakone/internal/store"
+	"golang.org/x/oauth2"
+)
+
+const domain = "opendefence.fi"
+const session = "__Host-preview"
+const attempt = "__Host-login"
+
+//go:embed index.html
+var html string
+var page = template.Must(template.New("portal").Parse(html))
+
+type web struct {
+	db       *sql.DB
+	auth     oauth2.Config
+	verifier *oidc.IDTokenVerifier
+	resolve  func(context.Context, string) (source.Build, error)
+	origin   string
+}
+type account struct {
+	Subject  string `json:"sub"`
+	Email    string `json:"email"`
+	Verified bool   `json:"email_verified"`
+	Domain   string `json:"hd"`
+}
+
+func (u account) allowed() bool {
+	return u.Subject != "" && u.Verified && u.Domain == domain && u.Email != ""
+}
+func random() string      { return base64.RawURLEncoding.EncodeToString(randomBytes()) }
+func key(s string) []byte { h := sha256.Sum256([]byte(s)); return h[:] }
+func cookie(w http.ResponseWriter, name, value string, seconds int) {
+	http.SetCookie(w, &http.Cookie{Name: name, Value: value, Path: "/", Secure: true, HttpOnly: true, SameSite: http.SameSiteLaxMode, MaxAge: seconds})
+}
+func unavailable(w http.ResponseWriter) { http.Error(w, "Service unavailable", 503) }
+func denied(w http.ResponseWriter) {
+	http.Error(w, "Sign in with your opendefence.fi Workspace account.", 403)
+}
+func (s web) login(w http.ResponseWriter, r *http.Request) {
+	state, nonce, verifier := random(), random(), oauth2.GenerateVerifier()
+	_, e := s.db.ExecContext(r.Context(), "INSERT INTO login_attempts VALUES($1,$2,$3,now()+interval '10 minutes')", key(state), nonce, verifier)
+	if e != nil {
+		unavailable(w)
+		return
+	}
+	cookie(w, attempt, state, 600)
+	http.Redirect(w, r, s.auth.AuthCodeURL(state, oidc.Nonce(nonce), oauth2.S256ChallengeOption(verifier), oauth2.SetAuthURLParam("hd", domain)), 303)
+}
+func (s web) callback(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	c, e := r.Cookie(attempt)
+	cookie(w, attempt, "", -1)
+	if e != nil || c.Value == "" || r.URL.Query().Get("state") != c.Value {
+		denied(w)
+		return
+	}
+	var nonce, verifier string
+	if s.db.QueryRowContext(ctx, "DELETE FROM login_attempts WHERE token=$1 AND expires>now() RETURNING nonce,verifier", key(c.Value)).Scan(&nonce, &verifier) != nil {
+		denied(w)
+		return
+	}
+	token, e := s.auth.Exchange(ctx, r.URL.Query().Get("code"), oauth2.VerifierOption(verifier))
+	if e != nil {
+		denied(w)
+		return
+	}
+	raw, _ := token.Extra("id_token").(string)
+	id, e := s.verifier.Verify(ctx, raw)
+	var user account
+	if e != nil || id.Nonce != nonce || id.Claims(&user) != nil || !user.allowed() {
+		denied(w)
+		return
+	}
+	sid := random()
+	_, e = s.db.ExecContext(ctx, "INSERT INTO sessions VALUES($1,$2,$3,now()+interval '8 hours')", key(sid), user.Subject, user.Email)
+	if e != nil {
+		unavailable(w)
+		return
+	}
+	cookie(w, session, sid, 28800)
+	http.Redirect(w, r, "/", 303)
+}
+
+type item struct {
+	ID, Source, Revision, State, Message, URL string
+	Stop                                      bool
+}
+type view struct {
+	Email, Error, Input string
+	Build               *source.Build
+	Items               []item
+}
+
+func (s web) portal(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	c, e := r.Cookie(session)
+	var owner string
+	var v view
+	if e != nil || s.db.QueryRowContext(ctx, "SELECT subject,email FROM sessions WHERE token=$1 AND expires>now()", key(c.Value)).Scan(&owner, &v.Email) != nil {
+		if r.Method == "POST" {
+			denied(w)
+			return
+		}
+		page.Execute(w, view{})
+		return
+	}
+	if r.Method == "POST" {
+		if r.ParseForm() != nil {
+			http.Error(w, "Invalid input", 400)
+			return
+		}
+		switch r.URL.Path {
+		case "/logout":
+			if _, e = s.db.ExecContext(ctx, "DELETE FROM sessions WHERE token=$1", key(c.Value)); e != nil {
+				unavailable(w)
+				return
+			}
+			cookie(w, session, "", -1)
+		case "/destroy":
+			if e = store.Stop(ctx, s.db, owner, r.PostForm.Get("id")); e != nil {
+				unavailable(w)
+				return
+			}
+		case "/resolve", "/deploy":
+			v.Input = r.PostForm.Get("source")
+			b, err := s.resolve(ctx, v.Input)
+			switch {
+			case err != nil:
+				v.Error = err.Error()
+			case r.URL.Path == "/resolve":
+				v.Build = &b
+			case r.PostForm.Get("sha") != b.SHA || r.PostForm.Get("digest") != b.Digest:
+				v.Error = source.Changed.Error()
+				v.Build = &b
+			default:
+				if e = store.Submit(ctx, s.db, owner, b); e != nil {
+					unavailable(w)
+					return
+				}
+			}
+		}
+		if v.Error == "" && v.Build == nil {
+			http.Redirect(w, r, "/", 303)
+			return
+		}
+	}
+	rows, e := s.db.QueryContext(ctx, `SELECT id,source,left(revision,10),state,message,stop FROM previews
+ WHERE owner_id=$1 AND (state!='Removed' OR message!='') ORDER BY created DESC LIMIT 25`, owner)
+	if e != nil {
+		unavailable(w)
+		return
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var i item
+		if rows.Scan(&i.ID, &i.Source, &i.Revision, &i.State, &i.Message, &i.Stop) != nil {
+			unavailable(w)
+			return
+		}
+		if i.State == "Ready" && !i.Stop {
+			i.URL = "https://" + (job.Request{ID: i.ID}).Name() + "." + job.Zone
+		}
+		v.Items = append(v.Items, i)
+	}
+	if rows.Err() != nil {
+		unavailable(w)
+		return
+	}
+	if e = page.Execute(w, v); e != nil {
+		log.Print("render failed")
+	}
+}
+func (s web) handler() http.Handler {
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(204) })
+	mux.HandleFunc("GET /login", s.login)
+	mux.HandleFunc("GET /oidc/callback", s.callback)
+	for _, pattern := range []string{"GET /{$}", "POST /logout", "POST /deploy", "POST /destroy", "POST /resolve"} {
+		mux.HandleFunc(pattern, s.portal)
+	}
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Cache-Control", "no-store")
+		w.Header().Set("Referrer-Policy", "no-referrer")
+		w.Header().Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'; form-action 'self'; base-uri 'none'")
+		if r.Method == "POST" && r.Header.Get("Origin") != s.origin {
+			http.Error(w, "Invalid origin", 403)
+			return
+		}
+		r.Body = http.MaxBytesReader(w, r.Body, 4096)
+		ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
+		defer cancel()
+		mux.ServeHTTP(w, r.WithContext(ctx))
+	})
+}
+func main() {
+	origin := os.Getenv("PUBLIC_ORIGIN")
+	if origin == "" {
+		origin = "https://order.dev.pvarki.fi"
+	}
+	u, e := url.Parse(origin)
+	if e != nil || u.Host == "" || origin != "https://"+u.Host {
+		log.Fatal("PUBLIC_ORIGIN must be an HTTPS origin")
+	}
+	db, e := store.Open()
+	if e != nil {
+		log.Fatal("database unavailable")
+	}
+	defer db.Close()
+	gh, e := source.New()
+	if e != nil {
+		log.Fatal(e)
+	}
+	provider, e := oidc.NewProvider(context.Background(), "https://accounts.google.com")
+	if e != nil {
+		log.Fatal("Google discovery failed")
+	}
+	auth := oauth2.Config{ClientID: os.Getenv("GOOGLE_CLIENT_ID"), ClientSecret: os.Getenv("GOOGLE_CLIENT_SECRET"), Endpoint: provider.Endpoint(), RedirectURL: origin + "/oidc/callback", Scopes: []string{oidc.ScopeOpenID, "email"}}
+	if auth.ClientID == "" || auth.ClientSecret == "" {
+		log.Fatal("Google OAuth client required")
+	}
+	s := web{db, auth, provider.Verifier(&oidc.Config{ClientID: auth.ClientID}), gh.Resolve, origin}
+	go func() {
+		for {
+			for _, q := range []string{"DELETE FROM login_attempts WHERE expires<=now()", "DELETE FROM sessions WHERE expires<=now()"} {
+				db.Exec(q)
+			}
+			time.Sleep(time.Hour)
+		}
+	}()
+	srv := http.Server{Addr: ":8080", Handler: s.handler(), ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 15 * time.Second, WriteTimeout: 40 * time.Second, IdleTimeout: 60 * time.Second}
+	log.Fatal(srv.ListenAndServe())
+}
+func randomBytes() []byte { b := make([]byte, 32); rand.Read(b); return b }

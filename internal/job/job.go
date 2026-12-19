@@ -1,0 +1,88 @@
+// Package job defines the immutable execution shared by dispatcher and runner.
+package job
+
+import (
+	"crypto/sha256"
+	"encoding/json"
+	"fmt"
+	"github.com/pvarki/golang-limsakone/internal/source"
+	"regexp"
+	"strings"
+)
+
+const (
+	Order    = "a20cc10d-ef06-4cbf-a7f4-0fdbd84f989e"
+	Solution = "3847d867-f225-4c32-9e3e-38573a7bc5fd"
+	Tenant   = "292a87c5-55cf-4187-96c2-80c925155ac4"
+	Zone     = "solution.dev.pvarki.fi"
+	Account  = "arkitfstate"
+	State    = "deliveries"
+	Ledger   = "deployment-operations"
+	Prefix   = "rg-k8s-preview"
+)
+
+var uuid = regexp.MustCompile("^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$")
+var jobPath = regexp.MustCompile("^/subscriptions/" + Order + "/resourceGroups/[a-zA-Z0-9_-]+/providers/Microsoft[.]App/jobs/[a-z][a-z0-9-]{0,31}$")
+var image = regexp.MustCompile("^arkidevcr-f5eggaemh3b7fva6[.]azurecr[.]io/[a-z0-9._/-]+@sha256:[0-9a-f]{64}$")
+
+type Target struct{ JobID, Image, RunnerID string }
+
+func (t Target) Valid() bool {
+	return jobPath.MatchString(t.JobID) && image.MatchString(t.Image) && uuid.MatchString(t.RunnerID)
+}
+
+type Request struct {
+	Target
+	Build          source.Build
+	ID             string
+	Destroy        bool
+	RequireChanges bool
+}
+
+func (q Request) Valid() bool {
+	return q.Target.Valid() && q.Build.Valid() && uuid.MatchString(q.ID) && (!q.RequireChanges || q.Destroy)
+}
+func (q Request) Name() string { return "prv-" + strings.ReplaceAll(q.ID, "-", "")[:12] }
+func (q Request) Key() string  { return Prefix + "/instance-" + q.ID + ".tfstate" }
+func (q Request) Operation() string {
+	if q.Destroy {
+		return q.ID + "-destroy"
+	}
+	return q.ID + "-create"
+}
+func (q Request) Hash() string {
+	b, _ := json.Marshal(q.Template())
+	return fmt.Sprintf("%x", sha256.Sum256(b))
+}
+
+type Env struct {
+	Name   string `json:"name"`
+	Value  string `json:"value,omitempty"`
+	Secret string `json:"secretRef,omitempty"`
+}
+type Resources struct {
+	CPU    float64 `json:"cpu"`
+	Memory string  `json:"memory"`
+}
+type Container struct {
+	Name      string    `json:"name"`
+	Image     string    `json:"image"`
+	Command   []string  `json:"command"`
+	Args      []string  `json:"args"`
+	Env       []Env     `json:"env"`
+	Resources Resources `json:"resources"`
+}
+type Template struct {
+	Containers []Container       `json:"containers"`
+	Init       []json.RawMessage `json:"initContainers,omitempty"`
+}
+
+func (q Request) Template() Template {
+	raw, _ := json.Marshal(q)
+	env := []Env{{Name: "PREVIEW_REQUEST", Value: string(raw)}}
+	env = append(env, Env{Name: "TF_VAR_SSH_PUBLIC_KEY", Secret: "ssh-public-key"})
+	if !q.Destroy {
+		env = append(env, Env{Name: "ASSET_TOKEN", Secret: "asset-token"})
+	}
+	return Template{Containers: []Container{{"deploy", q.Image, []string{"/runner"}, []string{"execute"}, env, Resources{1, "2Gi"}}}}
+}

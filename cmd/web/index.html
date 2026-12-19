@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Limsakone · OpenDefence</title>
+<style>
+*{box-sizing:border-box}body{margin:auto;max-width:880px;padding:4vw;font:16px/1.5 system-ui;color:#162e33;background:#f4f6f2}
+header,article,form,section{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+header{border-bottom:1px solid #c7d3ce;padding-bottom:18px}strong,article div{margin-right:auto}
+strong{letter-spacing:.13em}h1{font-size:clamp(2rem,6vw,3.8rem);line-height:1.04;letter-spacing:-.055em;margin:10vh 0 24px}
+h2{font-size:1.1rem;margin:42px 0 16px}article,section{background:white;border-radius:12px;margin:10px 0;padding:20px;overflow-wrap:anywhere}
+button,a,input{font:inherit;padding:10px 16px;border:1px solid #aeccc1;border-radius:8px}a,button{background:#005e50;color:white;cursor:pointer;text-decoration:none;font-weight:600}
+input,section form{flex:1;min-width:0}button.secondary{color:#264c47;background:transparent}small,code{color:#456362}code{overflow-wrap:anywhere}
+[role=alert]{color:#8f2d19}button:hover,a:hover{filter:brightness(.88)}
+</style>
+<header><strong>OPENDEFENCE</strong>{{if .Email}}<small>{{.Email}}</small><form method="post" action="/logout"><button class="secondary">Sign out</button></form>{{end}}</header>
+<main><h1>Platform previews</h1>
+{{if not .Email}}<p>Sign in with your opendefence.fi Workspace account.</p><a href="/login">Sign in with Google</a>
+{{else}}
+<section><form action="/resolve" method="post"><input type="hidden" name="source" value="main"><button>Check main</button><small>pvarki/opendefence-platform</small></form></section>
+{{if .Error}}<p role="alert">{{.Error}}</p>{{end}}
+{{with .Build}}<article><div><b>{{.Source}} · {{.Version}}</b><br><code>{{.SHA}}</code></div>
+<form action="/deploy" method="post"><input type="hidden" name="source" value="{{.Source}}"><input type="hidden" name="sha" value="{{.SHA}}"><input type="hidden" name="digest" value="{{.Digest}}"><button>Deploy</button></form></article>{{end}}
+<h2>My previews</h2>
+{{range .Items}}<article><div><b>{{.Source}}</b> · <code>{{.Revision}}</code><br>{{.State}}{{if .Stop}} · Stop requested{{end}}<br><small>{{.Message}}</small></div>
+{{if .URL}}<a href="{{.URL}}" target="_blank" rel="noopener">Open ↗</a>{{end}}
+{{if and (not .Stop) (ne .State "Removed")}}<form method="post" action="/destroy"><input type="hidden" name="id" value="{{.ID}}"><button class="secondary">Destroy</button></form>{{end}}</article>
+{{else}}<p>No active previews.</p>{{end}}
+<a href="/">Refresh status</a>{{end}}</main></html>

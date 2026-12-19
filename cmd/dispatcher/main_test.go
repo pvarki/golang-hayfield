@@ -1,0 +1,98 @@
+package main
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"github.com/pvarki/golang-limsakone/internal/job"
+	"github.com/pvarki/golang-limsakone/internal/source"
+	"github.com/pvarki/golang-limsakone/internal/store"
+	"os"
+	"strings"
+	"testing"
+)
+
+type cloud struct{ started []job.Request }
+
+func (c *cloud) Start(_ context.Context, q job.Request) (string, error) {
+	c.started = append(c.started, q)
+	return "deploy-abc", nil
+}
+func (c *cloud) Poll(_ context.Context, q job.Request, id string) (string, error) {
+	return "Succeeded", nil
+}
+func TestPostgresPreview(t *testing.T) {
+	url := os.Getenv("TEST_DATABASE_URL")
+	if url == "" {
+		t.Skip("requires disposable PostgreSQL")
+	}
+	ctx := t.Context()
+	open := func(role string) *sql.DB {
+		db, e := sql.Open("pgx", url)
+		if e != nil {
+			t.Fatal(e)
+		}
+		t.Cleanup(func() { db.Close() })
+		db.SetMaxOpenConns(1)
+		if _, e = db.Exec("SET ROLE " + role); e != nil {
+			t.Fatal(e)
+		}
+		return db
+	}
+	app := open("preview_web")
+	workerDB := open("preview_dispatcher")
+	admin := open("postgres")
+	if _, e := app.Exec("SELECT request FROM operations"); e == nil {
+		t.Fatal("web can read dispatches")
+	}
+	if _, e := workerDB.Exec("SELECT * FROM sessions"); e == nil {
+		t.Fatal("worker can read sessions")
+	}
+	b := source.Build{Source: "main", SHA: strings.Repeat("a", 40), Version: "2026.12.6", Digest: "sha256:" + strings.Repeat("b", 64), RunID: 1, AssetID: 2}
+	target := job.Target{JobID: "/subscriptions/" + job.Order + "/resourceGroups/rg-test/providers/Microsoft.App/jobs/deploy", Image: "arkidevcr-f5eggaemh3b7fva6.azurecr.io/test@" + b.Digest, RunnerID: job.Order}
+	remote := &cloud{}
+	w := worker{workerDB, target, func(context.Context, string) (source.Build, error) { return b, nil }, remote, func(context.Context, string) bool { return true }}
+	for range 2 {
+		if e := store.Submit(ctx, app, "alice", b); e != nil {
+			t.Fatal(e)
+		}
+	}
+	var id string
+	if e := app.QueryRow("SELECT id FROM previews WHERE state!='Removed'").Scan(&id); e != nil {
+		t.Fatal(e)
+	}
+	check := func(expected string) {
+		t.Helper()
+		if _, e := admin.Exec("UPDATE previews SET due=now() WHERE id=$1", id); e != nil {
+			t.Fatal(e)
+		}
+		if e := w.step(ctx); e != nil {
+			t.Fatal(e)
+		}
+		var state string
+		if e := app.QueryRow("SELECT state FROM previews WHERE id=$1", id).Scan(&state); e != nil || state != expected {
+			t.Fatalf("%s expected %s %v", state, expected, e)
+		}
+	}
+	check("Creating")
+	check("Creating")
+	check("Starting")
+	check("Ready")
+	if e := store.Stop(ctx, app, "bob", id); e != nil {
+		t.Fatal(e)
+	}
+	if e := w.step(ctx); !errors.Is(e, sql.ErrNoRows) {
+		t.Fatal("foreign stop allowed", e)
+	}
+	w.target = job.Target{}
+	w.resolve = nil
+	if e := store.Stop(ctx, app, "alice", id); e != nil {
+		t.Fatal(e)
+	}
+	check("Removing")
+	check("Removing")
+	check("Removed")
+	if len(remote.started) != 2 || remote.started[0].Key() != remote.started[1].Key() || !remote.started[1].RequireChanges || remote.started[1].Target != target {
+		t.Fatal(remote.started)
+	}
+}
