@@ -164,8 +164,9 @@ After tests pass on same-repository PRs and pushes to main, the shared
 `publish-image` action builds Linux amd64 images on `arc-runner-set` for
 GHCR and the shared ACR. Under `pvarki/`, web is `limsakone-server`,
 dispatcher is `limsakone-worker` and runner is `limsakone-tool`.
-The action reads the version from `.bumpversion.toml`. Publishing leaves
-ACA image pins unchanged.
+The action reads `MAJOR.MINOR.PATCH+YYMMDD` from `.bumpversion.toml`.
+Use `uvx bump-my-version bump patch` for a patch release. The build part
+uses the calendar date. Publishing leaves ACA image pins unchanged.
 
 Only the runner build checks out `pvarki/terraform-k8s-deployment` using
 the read-only deploy key in `TERRAFORM_K8S_DEPLOYMENT_SSH_KEY`. Local and
