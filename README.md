@@ -76,8 +76,10 @@ use dedicated storage accounts or container-scoped access. Existing state in
    in the two NOLOGIN roles. Set each app's own TLS-verified `DATABASE_URL`
    through a secret reference. Neither login should own tables or inherit
    the other role.
-3. For each app provide its own `GITHUB_APP_ID`, `GITHUB_INSTALLATION_ID`
-   and PEM `GITHUB_APP_KEY`. Install on pvarki/opendefence-platform only.
+3. For each workload configure `GITHUB_APP_ID`, `GITHUB_INSTALLATION_ID`
+   and PEM `GITHUB_APP_KEY`. ORDER-Dev shares the installation and uses a
+   different private key for each workload. Both keys have the same GitHub
+   permissions. Install on pvarki/opendefence-platform only.
    Grant read access to Contents, Pull requests and Actions.
 4. Create the private `deployment-operations` ledger container alongside
    `deliveries` in `arkitfstate`. Disable lifecycle deletion on the ledger.
@@ -142,3 +144,7 @@ PostgreSQL sessions before configuring GitHub. Reference the client ID from
 `limsakone-google-client-id` and the secret from `limsakone-google-client-secret`.
 This mode omits the resolve, deploy and destroy routes. Keep dispatch disabled
 until the runner is ready. Remove the flag once GitHub is configured.
+The default then allows signed-in users to check main and PRs. Each replica
+logs the main resolution result on startup in this mode. Set
+`DEPLOY_ENABLED=true` on the web app only when ready to accept deploy and
+destroy requests. The dispatcher has a separate `DISPATCH_ENABLED` flag.

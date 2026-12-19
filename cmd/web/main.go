@@ -30,11 +30,12 @@ var html string
 var page = template.Must(template.New("portal").Parse(html))
 
 type web struct {
-	db       *sql.DB
-	auth     oauth2.Config
-	verifier *oidc.IDTokenVerifier
-	resolve  func(context.Context, string) (source.Build, error)
-	origin   string
+	deployEnabled bool
+	db            *sql.DB
+	auth          oauth2.Config
+	verifier      *oidc.IDTokenVerifier
+	resolve       func(context.Context, string) (source.Build, error)
+	origin        string
 }
 type account struct {
 	Subject  string `json:"sub"`
@@ -105,6 +106,7 @@ type item struct {
 	Stop                                      bool
 }
 type view struct {
+	DeployEnabled       bool
 	LoginOnly           bool
 	Email, Error, Input string
 	Main, Build         *source.Build
@@ -116,7 +118,7 @@ func (s web) portal(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	c, e := r.Cookie(session)
 	var owner string
-	var v view
+	v := view{DeployEnabled: s.deployEnabled}
 	if e != nil || s.db.QueryRowContext(ctx, "SELECT subject,email FROM sessions WHERE token=$1 AND expires>now()", key(c.Value)).Scan(&owner, &v.Email) != nil {
 		if r.Method == "POST" {
 			denied(w)
@@ -220,8 +222,10 @@ func (s web) handler() http.Handler {
 	mux.HandleFunc("GET /{$}", s.portal)
 	mux.HandleFunc("POST /logout", s.portal)
 	if s.resolve != nil {
-		for _, pattern := range []string{"POST /deploy", "POST /destroy", "POST /resolve"} {
-			mux.HandleFunc(pattern, s.portal)
+		mux.HandleFunc("POST /resolve", s.portal)
+		if s.deployEnabled {
+			mux.HandleFunc("POST /deploy", s.portal)
+			mux.HandleFunc("POST /destroy", s.portal)
 		}
 	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -261,13 +265,26 @@ func main() {
 	if auth.ClientID == "" || auth.ClientSecret == "" {
 		log.Fatal("Google OAuth client required")
 	}
-	s := web{db, auth, provider.Verifier(&oidc.Config{ClientID: auth.ClientID}), nil, origin}
+	s := web{db: db, auth: auth, verifier: provider.Verifier(&oidc.Config{ClientID: auth.ClientID}), origin: origin}
 	if os.Getenv("LOGIN_ONLY") != "true" {
 		gh, err := source.New()
 		if err != nil {
 			log.Fatal(err)
 		}
 		s.resolve = gh.Resolve
+		s.deployEnabled = os.Getenv("DEPLOY_ENABLED") == "true"
+		if !s.deployEnabled {
+			go func() {
+				ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+				defer cancel()
+				b, err := s.resolve(ctx, "main")
+				if err != nil {
+					log.Printf("main resolution: %v", err)
+					return
+				}
+				log.Printf("resolved main %s v%s run=%d asset=%d %s", b.SHA, b.Version, b.RunID, b.AssetID, b.Digest)
+			}()
+		}
 	}
 	go func() {
 		for {

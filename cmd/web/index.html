@@ -16,16 +16,17 @@ input,section form{flex:1;min-width:0}button.secondary{color:#264c47;background:
 {{if not .Email}}<p>Sign in with your opendefence.fi Workspace account.</p><a href="/login">Sign in with Google</a>
 {{else if .LoginOnly}}<p>Signed in with Google. Preview deployments are not enabled yet.</p>
 {{else}}
+{{if not .DeployEnabled}}<p>Preview deployments are not enabled yet.</p>{{end}}
 {{with .Main}}<article><div><b>OpenDefence · main</b><br><small>v{{.Version}} · {{printf "%.10s" .SHA}}</small></div>
-<form action="/deploy" method="post"><input type="hidden" name="source" value="main"><input type="hidden" name="sha" value="{{.SHA}}"><input type="hidden" name="digest" value="{{.Digest}}"><button>Deploy main</button></form></article>{{end}}
+{{if $.DeployEnabled}}<form action="/deploy" method="post"><input type="hidden" name="source" value="main"><input type="hidden" name="sha" value="{{.SHA}}"><input type="hidden" name="digest" value="{{.Digest}}"><button>Deploy main</button></form>{{end}}</article>{{end}}
 {{if .MainError}}<p role="alert">Main · {{.MainError}}</p>{{end}}
 <section><form action="/resolve" method="post"><input required type="url" aria-label="Platform pull request URL" placeholder="https://github.com/pvarki/opendefence-platform/pull/…" name="source" value="{{.Input}}"><button>Check PR</button></form></section>
 {{if .Error}}<p role="alert">{{.Error}}</p>{{end}}
 {{with .Build}}<article><div><b>{{.Source}} · {{.Version}}</b><br><code>{{.SHA}}</code></div>
-<form action="/deploy" method="post"><input type="hidden" name="source" value="{{.Source}}"><input type="hidden" name="sha" value="{{.SHA}}"><input type="hidden" name="digest" value="{{.Digest}}"><button>Deploy</button></form></article>{{end}}
+{{if $.DeployEnabled}}<form action="/deploy" method="post"><input type="hidden" name="source" value="{{.Source}}"><input type="hidden" name="sha" value="{{.SHA}}"><input type="hidden" name="digest" value="{{.Digest}}"><button>Deploy</button></form>{{end}}</article>{{end}}
 <h2>My previews</h2>
 {{range .Items}}<article><div><b>{{.Source}}</b> · <code>{{.Revision}}</code><br>{{.State}}{{if .Stop}} · Stop requested{{end}}<br><small>{{.Message}}</small></div>
 {{if .URL}}<a href="{{.URL}}" target="_blank" rel="noopener">Open ↗</a>{{end}}
-{{if and (not .Stop) (ne .State "Removed")}}<form method="post" action="/destroy"><input type="hidden" name="id" value="{{.ID}}"><button class="secondary">Destroy</button></form>{{end}}</article>
+{{if and $.DeployEnabled (not .Stop) (ne .State "Removed")}}<form method="post" action="/destroy"><input type="hidden" name="id" value="{{.ID}}"><button class="secondary">Destroy</button></form>{{end}}</article>
 {{else}}<p>No active previews.</p>{{end}}
 <a href="/">Refresh status</a>{{end}}</main></html>
