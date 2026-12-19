@@ -20,11 +20,11 @@ import (
 )
 
 // Terraform's Azure backend speaks IMDS. Keep ACA's identity header in the
-// runner and expose only the two required audiences on replica loopback.
+// runner and expose only the required audiences on replica loopback.
 func identity(a *job.Azure) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		audience := strings.TrimSuffix(r.URL.Query().Get("resource"), "/")
-		if r.Method != "GET" || r.URL.Path != "/token" || (audience != "https://management.azure.com" && audience != "https://storage.azure.com") {
+		if r.Method != "GET" || r.URL.Path != "/token" || (audience != "https://management.azure.com" && audience != "https://storage.azure.com" && audience != "https://graph.microsoft.com") {
 			http.Error(w, "denied", 403)
 			return
 		}
@@ -107,7 +107,7 @@ func execute(ctx context.Context) error {
 			if err == nil {
 				return errors.New("empty destroy plan requires reconciliation")
 			}
-			codes := regexp.MustCompile(`AuthorizationFailed|InvalidResourceReference|ResourceNotFound|ResourceGroupNotFound|AuthenticationFailed|AuthorizationPermissionMismatch|PermissionDenied|InvalidParameter|SkuNotAvailable|OperationNotAllowed|[A-Za-z]+QuotaExceeded|[A-Za-z]+NotRegistered|Forbidden|terraform-provider-azurerm|failed to acquire state lock|status (?:code )?[0-9]{3}|[0-9]{3} \([A-Za-z ]+\)|[Pp]ermission denied|[Ii]nvalid value for input variable|[Mm]anaged [Ii]dentity|[Uu]nsupported argument|[Rr]equired variable not set|[Ee]rror acquiring the state lock`).FindAllString(diagnostics.String(), 10)
+			codes := regexp.MustCompile(`Microsoft[.][A-Za-z]+(/[A-Za-z]+)+/(read|write|action|delete)|AuthorizationFailed|InvalidResourceReference|ResourceNotFound|ResourceGroupNotFound|AuthenticationFailed|AuthorizationPermissionMismatch|PermissionDenied|InvalidParameter|SkuNotAvailable|OperationNotAllowed|[A-Za-z]+QuotaExceeded|Forbidden|status (?:code )?[0-9]{3}|[0-9]{3} [(][A-Za-z ]+[)]|ManagedIdentityAuthorizer|[Ii]nvalid value for input variable`).FindAllString(diagnostics.String(), 10)
 			return fmt.Errorf("terraform %s failed: %w (%v)", args[0], err, codes)
 		}
 		return nil
