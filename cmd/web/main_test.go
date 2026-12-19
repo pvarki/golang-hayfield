@@ -2,8 +2,11 @@ package main
 
 import (
 	"context"
+	"database/sql"
 	"github.com/pvarki/golang-limsakone/internal/source"
+	"net/http"
 	"net/http/httptest"
+	"os"
 	"strings"
 	"testing"
 )
@@ -83,5 +86,38 @@ func TestReadOnlyResolution(t *testing.T) {
 		if !strings.Contains(body, "v"+b.Version) || strings.Contains(body, "/deploy") != enabled || strings.Contains(body, "/destroy") != enabled {
 			t.Fatal(body)
 		}
+	}
+}
+
+func TestWorkspaceList(t *testing.T) {
+	url := os.Getenv("TEST_DATABASE_URL")
+	if url == "" {
+		t.Skip("requires disposable PostgreSQL")
+	}
+	db, err := sql.Open("pgx", url)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	db.SetMaxOpenConns(1)
+	for _, table := range []string{"sessions", "previews"} {
+		if _, err = db.Exec("CREATE TEMP TABLE " + table + " (LIKE public." + table + " INCLUDING DEFAULTS)"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err = db.Exec("INSERT INTO sessions VALUES($1,'bob','bob@opendefence.fi',now()+interval '1 hour')", key("bob-session")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = db.Exec("INSERT INTO previews(owner_id,owner_email,source,revision,digest) VALUES('alice','alice@opendefence.fi','main',$1,$2)", strings.Repeat("a", 40), "sha256:"+strings.Repeat("b", 64)); err != nil {
+		t.Fatal(err)
+	}
+	s := web{db: db, deployEnabled: true, resolve: func(context.Context, string) (source.Build, error) { return source.Build{}, source.Pending }}
+	r := httptest.NewRequest("GET", "/", nil)
+	r.AddCookie(&http.Cookie{Name: session, Value: "bob-session"})
+	w := httptest.NewRecorder()
+	s.handler().ServeHTTP(w, r)
+	body := w.Body.String()
+	if w.Code != 200 || !strings.Contains(body, "alice@opendefence.fi") || !strings.Contains(body, "Destroy prv-") {
+		t.Fatal(body)
 	}
 }

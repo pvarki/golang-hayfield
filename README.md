@@ -71,8 +71,10 @@ survive preview destruction. Leave subscription-wide permissions unset.
    The default `PUBLIC_ORIGIN` is `https://order.dev.pvarki.fi`.
    Use separate OAuth clients for other origins. The server verifies the
    signed Workspace domain, nonce, issuer and audience and uses the Google
-   subject for ownership. Keep secrets out of Git, logs and Terraform inputs.
-2. Run `psql "$SETUP_URL" -v ON_ERROR_STOP=1 -f db/001.sql` once as the
+   subject for per-user limits. All signed-in Workspace users can see each
+   active preview and request its removal when actions are enabled. The
+   portal records the creator and first requester by verified email. Keep secrets out of Git, logs and Terraform inputs.
+2. Run `psql "$SETUP_URL" -v ON_ERROR_STOP=1 -f db/001.sql -f db/002.sql` once as the
    schema owner on an empty database. Give separate login users membership
    in the two NOLOGIN roles. Set each app's own TLS-verified `DATABASE_URL`
    through a secret reference. Neither login should own tables or inherit
@@ -106,7 +108,7 @@ survive preview destruction. Leave subscription-wide permissions unset.
 ```sh
 go vet ./...
 go test -race ./...
-# Optional. Use a disposable database initialized with db/001.sql.
+# Optional. Use a disposable database initialized with both migrations.
 TEST_DATABASE_URL="$SETUP_URL" go test -count=1 ./cmd/dispatcher
 # Optional authenticated read. Downloads and hashes the live release archive.
 LIMSA_TEST_GITHUB_TOKEN="$(gh auth token)" go test -count=1 ./internal/source

@@ -24,9 +24,9 @@ input,section form{flex:1;min-width:0}button.secondary{color:#264c47;background:
 {{if .Error}}<p role="alert">{{.Error}}</p>{{end}}
 {{with .Build}}<article><div><b>{{.Source}} · {{.Version}}</b><br><code>{{.SHA}}</code></div>
 {{if $.DeployEnabled}}<form action="/deploy" method="post"><input type="hidden" name="source" value="{{.Source}}"><input type="hidden" name="sha" value="{{.SHA}}"><input type="hidden" name="digest" value="{{.Digest}}"><button>Deploy</button></form>{{end}}</article>{{end}}
-<h2>My previews</h2>
-{{range .Items}}<article><div><b>{{.Source}}</b> · <code>{{.Revision}}</code><br>{{.State}}{{if .Stop}} · Stop requested{{end}}<br><small>{{.Message}}</small></div>
+<h2>Workspace previews</h2>
+{{range .Items}}<article><div><b>{{.Name}}</b> · {{.Owner}}<br><b>{{.Source}}</b> · <code>{{.Revision}}</code><br>{{.State}}{{if .Stop}} · Stop requested{{with .StoppedBy}} by {{.}}{{end}}{{end}}<br><small>{{.Message}}</small></div>
 {{if .URL}}<a href="{{.URL}}" target="_blank" rel="noopener">Open ↗</a>{{end}}
-{{if and $.DeployEnabled (not .Stop) (ne .State "Removed")}}<form method="post" action="/destroy"><input type="hidden" name="id" value="{{.ID}}"><button class="secondary">Destroy</button></form>{{end}}</article>
+{{if and $.DeployEnabled (not .Stop) (ne .State "Removed") (ne .State "Blocked")}}<details><summary>Destroy</summary><form method="post" action="/destroy"><input type="hidden" name="id" value="{{.ID}}"><button class="secondary">Destroy {{.Name}}</button></form></details>{{end}}</article>
 {{else}}<p>No active previews.</p>{{end}}
 <a href="/">Refresh status</a>{{end}}</main></html>

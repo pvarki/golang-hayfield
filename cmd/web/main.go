@@ -102,8 +102,8 @@ func (s web) callback(w http.ResponseWriter, r *http.Request) {
 }
 
 type item struct {
-	ID, Source, Revision, State, Message, URL string
-	Stop                                      bool
+	ID, Name, Owner, StoppedBy, Source, Revision, State, Message, URL string
+	Stop                                                              bool
 }
 type view struct {
 	DeployEnabled       bool
@@ -140,7 +140,7 @@ func (s web) portal(w http.ResponseWriter, r *http.Request) {
 			}
 			cookie(w, session, "", -1)
 		case "/destroy":
-			if e = store.Stop(ctx, s.db, owner, r.PostForm.Get("id")); e != nil {
+			if e = store.Stop(ctx, s.db, v.Email, r.PostForm.Get("id")); e != nil {
 				unavailable(w)
 				return
 			}
@@ -162,7 +162,7 @@ func (s web) portal(w http.ResponseWriter, r *http.Request) {
 				v.Error = source.Changed.Error()
 				v.Build = &b
 			default:
-				if e = store.Submit(ctx, s.db, owner, b); e != nil {
+				if e = store.Submit(ctx, s.db, owner, v.Email, b); e != nil {
 					unavailable(w)
 					return
 				}
@@ -188,8 +188,10 @@ func (s web) portal(w http.ResponseWriter, r *http.Request) {
 			v.Main = &b
 		}
 	}
-	rows, e := s.db.QueryContext(ctx, `SELECT id,source,left(revision,10),state,message,stop FROM previews
- WHERE owner_id=$1 AND (state!='Removed' OR message!='') ORDER BY created DESC LIMIT 25`, owner)
+	rows, e := s.db.QueryContext(ctx, `SELECT id,source,left(revision,10),state,message,stop,
+ coalesce(owner_email,'Unknown creator'),coalesce(stop_requested_by,'') FROM previews
+ WHERE state!='Removed' OR (owner_id=$1 AND message!='')
+ ORDER BY state='Removed',created DESC LIMIT 100`, owner)
 	if e != nil {
 		unavailable(w)
 		return
@@ -197,12 +199,13 @@ func (s web) portal(w http.ResponseWriter, r *http.Request) {
 	defer rows.Close()
 	for rows.Next() {
 		var i item
-		if rows.Scan(&i.ID, &i.Source, &i.Revision, &i.State, &i.Message, &i.Stop) != nil {
+		if rows.Scan(&i.ID, &i.Source, &i.Revision, &i.State, &i.Message, &i.Stop, &i.Owner, &i.StoppedBy) != nil {
 			unavailable(w)
 			return
 		}
+		i.Name = (job.Request{ID: i.ID}).Name()
 		if i.State == "Ready" && !i.Stop {
-			i.URL = "https://" + (job.Request{ID: i.ID}).Name() + "." + job.Zone
+			i.URL = "https://" + i.Name + "." + job.Zone
 		}
 		v.Items = append(v.Items, i)
 	}

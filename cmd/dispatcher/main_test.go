@@ -3,7 +3,6 @@ package main
 import (
 	"context"
 	"database/sql"
-	"errors"
 	"github.com/pvarki/golang-limsakone/internal/job"
 	"github.com/pvarki/golang-limsakone/internal/source"
 	"github.com/pvarki/golang-limsakone/internal/store"
@@ -53,7 +52,7 @@ func TestPostgresPreview(t *testing.T) {
 	remote := &cloud{}
 	w := worker{workerDB, target, func(context.Context, string) (source.Build, error) { return b, nil }, remote, func(context.Context, string) bool { return true }}
 	for range 2 {
-		if e := store.Submit(ctx, app, "alice", b); e != nil {
+		if e := store.Submit(ctx, app, "alice", "alice@opendefence.fi", b); e != nil {
 			t.Fatal(e)
 		}
 	}
@@ -78,16 +77,17 @@ func TestPostgresPreview(t *testing.T) {
 	check("Creating")
 	check("Starting")
 	check("Ready")
-	if e := store.Stop(ctx, app, "bob", id); e != nil {
+	if e := store.Stop(ctx, app, "bob@opendefence.fi", id); e != nil {
 		t.Fatal(e)
-	}
-	if e := w.step(ctx); !errors.Is(e, sql.ErrNoRows) {
-		t.Fatal("foreign stop allowed", e)
 	}
 	w.target = job.Target{}
 	w.resolve = nil
-	if e := store.Stop(ctx, app, "alice", id); e != nil {
+	if e := store.Stop(ctx, app, "alice@opendefence.fi", id); e != nil {
 		t.Fatal(e)
+	}
+	var creator, actor string
+	if err := app.QueryRow("SELECT owner_email,stop_requested_by FROM previews WHERE id=$1", id).Scan(&creator, &actor); err != nil || creator != "alice@opendefence.fi" || actor != "bob@opendefence.fi" {
+		t.Fatal(creator, actor, err)
 	}
 	check("Removing")
 	check("Removing")
