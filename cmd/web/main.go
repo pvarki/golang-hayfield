@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"strconv"
 	"time"
 
 	"github.com/coreos/go-oidc/v3/oidc"
@@ -24,6 +25,9 @@ import (
 const domain = "opendefence.fi"
 const session = "__Host-preview"
 const attempt = "__Host-login"
+
+//go:embed expiry.js
+var expiryJS string
 
 //go:embed index.html
 var html string
@@ -101,11 +105,26 @@ func (s web) callback(w http.ResponseWriter, r *http.Request) {
 	http.Redirect(w, r, "/", 303)
 }
 
+func expiryDate(now time.Time, raw string) (time.Time, bool) {
+	days := 30
+	if raw != "" {
+		n, err := strconv.ParseUint(raw, 10, 32)
+		if err != nil || n < 1 || n > 366*10000 {
+			return time.Time{}, false
+		}
+		days = int(n)
+	}
+	d := now.UTC().AddDate(0, 0, days)
+	return d, d.Year() <= 9999
+}
+
 type item struct {
+	Expires                                                           string
 	ID, Name, Owner, StoppedBy, Source, Revision, State, Message, URL string
 	Stop                                                              bool
 }
 type view struct {
+	Days                string
 	DeployEnabled       bool
 	LoginOnly           bool
 	Email, Error, Input string
@@ -146,10 +165,16 @@ func (s web) portal(w http.ResponseWriter, r *http.Request) {
 			}
 		case "/resolve", "/deploy":
 			for field, values := range r.PostForm {
-				if len(values) != 1 || (field != "source" && field != "sha" && field != "digest") {
+				if len(values) != 1 || (field != "source" && field != "sha" && field != "digest" && !(field == "days" && r.URL.Path == "/deploy")) {
 					http.Error(w, "Invalid submission", 400)
 					return
 				}
+			}
+			v.Days = r.PostForm.Get("days")
+			expires, valid := expiryDate(time.Now(), v.Days)
+			if !valid {
+				http.Error(w, "Days must be a positive whole number yielding a date by 9999-12-31.", 400)
+				return
 			}
 			v.Input = r.PostForm.Get("source")
 			b, err := s.resolve(ctx, v.Input)
@@ -162,7 +187,7 @@ func (s web) portal(w http.ResponseWriter, r *http.Request) {
 				v.Error = source.Changed.Error()
 				v.Build = &b
 			default:
-				if e = store.Submit(ctx, s.db, owner, v.Email, b); e != nil {
+				if e = store.Submit(ctx, s.db, owner, v.Email, b, expires); e != nil {
 					unavailable(w)
 					return
 				}
@@ -189,7 +214,7 @@ func (s web) portal(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	rows, e := s.db.QueryContext(ctx, `SELECT id,source,left(revision,10),state,message,stop,
- coalesce(owner_email,'Unknown creator'),coalesce(stop_requested_by,'') FROM previews
+ coalesce(owner_email,'Unknown creator'),coalesce(stop_requested_by,''),coalesce(to_char(expires_on,'YYYY-MM-DD'),'') FROM previews
  WHERE state!='Removed' OR (owner_id=$1 AND message!='')
  ORDER BY state='Removed',created DESC LIMIT 100`, owner)
 	if e != nil {
@@ -199,7 +224,7 @@ func (s web) portal(w http.ResponseWriter, r *http.Request) {
 	defer rows.Close()
 	for rows.Next() {
 		var i item
-		if rows.Scan(&i.ID, &i.Source, &i.Revision, &i.State, &i.Message, &i.Stop, &i.Owner, &i.StoppedBy) != nil {
+		if rows.Scan(&i.ID, &i.Source, &i.Revision, &i.State, &i.Message, &i.Stop, &i.Owner, &i.StoppedBy, &i.Expires) != nil {
 			unavailable(w)
 			return
 		}
@@ -219,6 +244,10 @@ func (s web) portal(w http.ResponseWriter, r *http.Request) {
 }
 func (s web) handler() http.Handler {
 	mux := http.NewServeMux()
+	mux.HandleFunc("GET /expiry.js", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/javascript; charset=utf-8")
+		w.Write([]byte(expiryJS))
+	})
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(204) })
 	mux.HandleFunc("GET /login", s.login)
 	mux.HandleFunc("GET /oidc/callback", s.callback)
@@ -234,7 +263,7 @@ func (s web) handler() http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
 		w.Header().Set("Referrer-Policy", "no-referrer")
-		w.Header().Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'; form-action 'self'; base-uri 'none'")
+		w.Header().Set("Content-Security-Policy", "default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; frame-ancestors 'none'; form-action 'self'; base-uri 'none'")
 		if r.Method == "POST" && r.Header.Get("Origin") != s.origin {
 			http.Error(w, "Invalid origin", 403)
 			return

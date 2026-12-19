@@ -8,6 +8,7 @@ import (
 	"github.com/pvarki/golang-limsakone/internal/source"
 	"regexp"
 	"strings"
+	"time"
 )
 
 const (
@@ -37,9 +38,15 @@ type Request struct {
 	ID             string
 	Destroy        bool
 	RequireChanges bool
+	Expires        string `json:",omitempty"`
 }
 
 func (q Request) Valid() bool {
+	if q.Expires != "" {
+		if _, err := time.Parse(time.DateOnly, q.Expires); err != nil {
+			return false
+		}
+	}
 	return q.Target.Valid() && q.Build.Valid() && uuid.MatchString(q.ID) && (!q.RequireChanges || q.Destroy)
 }
 func (q Request) Name() string { return "prv-" + strings.ReplaceAll(q.ID, "-", "")[:12] }

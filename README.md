@@ -2,7 +2,11 @@
 
 Development preview portal for OpenDefence. Google Workspace members at
 `opendefence.fi` can deploy the signed online package for the exact current
-platform main commit or a verified platform PR. No approvals, scheduling or automatic expiration.
+platform main commit or a verified platform PR. The optional **Days**
+field defaults to 30. The portal calculates a UTC date at submission and
+passes it as Terraform `EXPIRES`. The external cleanup service uses the
+`fi.fdf.pilvi.expires` tag. The portal has no expiry scheduler. External
+cleanup may leave a stale preview entry that needs reconciliation.
 Use **Destroy** when finished. [ORDER-Dev](https://order.dev.pvarki.fi)
 supports shared previews. Check the creator and preview name before confirming
 removal. All signed-in members can remove any active preview. The portal
@@ -84,7 +88,7 @@ survive preview destruction. Leave subscription-wide permissions unset.
    subject for per-user limits. All signed-in Workspace users can see each
    active preview and request its removal when actions are enabled. The
    portal records the creator and first requester by verified email. Keep secrets out of Git, logs and Terraform inputs.
-2. Run `psql "$SETUP_URL" -v ON_ERROR_STOP=1 -f db/001.sql -f db/002.sql` once as the
+2. Run `psql "$SETUP_URL" -v ON_ERROR_STOP=1 -f db/001.sql -f db/002.sql -f db/003.sql` once as the
    schema owner on an empty database. Give separate login users membership
    in the two NOLOGIN roles. Set each app's own TLS-verified `DATABASE_URL`
    through a secret reference. Neither login should own tables or inherit
@@ -118,7 +122,7 @@ survive preview destruction. Leave subscription-wide permissions unset.
 ```sh
 go vet ./...
 go test -race ./...
-# Optional. Use a disposable database initialized with both migrations.
+# Optional. Use a disposable database initialized with all migrations.
 TEST_DATABASE_URL="$SETUP_URL" go test -count=1 ./cmd/dispatcher
 # Optional authenticated read. Downloads and hashes the live release archive.
 LIMSA_TEST_GITHUB_TOKEN="$(gh auth token)" go test -count=1 ./internal/source
@@ -130,7 +134,9 @@ done
 ```
 
 The root script requires a clean build/root directory. It selects only the
-pinned infrastructure files and replaces expiry tags. Preview bootstrap uses
+pinned infrastructure files and keeps the expiry tag on preview resources,
+including the managed data disk. The shared group and zone have no per-preview
+expiry. The runner build tests the default and override with mock providers. Preview bootstrap uses
 the release archive, verifies its digest and Zarf signer, then deploys in
 connected mode. No PR-controlled Terraform, shell parameters or runner image.
 The VM needs outbound access. Only HTTP and HTTPS are open to the public.

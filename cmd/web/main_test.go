@@ -6,9 +6,11 @@ import (
 	"github.com/pvarki/golang-limsakone/internal/source"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestWorkspace(t *testing.T) {
@@ -83,18 +85,18 @@ func TestReadOnlyResolution(t *testing.T) {
 			t.Fatal(err)
 		}
 		body := w.Body.String()
-		if !strings.Contains(body, "v"+b.Version) || strings.Contains(body, "/deploy") != enabled || strings.Contains(body, "/destroy") != enabled {
+		if (strings.Count(body, `name="days"`) == 2) != enabled || !strings.Contains(body, "v"+b.Version) || strings.Contains(body, "/deploy") != enabled || strings.Contains(body, "/destroy") != enabled {
 			t.Fatal(body)
 		}
 	}
 }
 
 func TestWorkspaceList(t *testing.T) {
-	url := os.Getenv("TEST_DATABASE_URL")
-	if url == "" {
+	dbURL := os.Getenv("TEST_DATABASE_URL")
+	if dbURL == "" {
 		t.Skip("requires disposable PostgreSQL")
 	}
-	db, err := sql.Open("pgx", url)
+	db, err := sql.Open("pgx", dbURL)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -119,5 +121,38 @@ func TestWorkspaceList(t *testing.T) {
 	body := w.Body.String()
 	if w.Code != 200 || !strings.Contains(body, "alice@opendefence.fi") || !strings.Contains(body, "Destroy prv-") {
 		t.Fatal(body)
+	}
+
+	b := source.Build{Source: "main", SHA: strings.Repeat("a", 40), Version: "2026.12.6", Digest: "sha256:" + strings.Repeat("b", 64), RunID: 1, AssetID: 2}
+	s.origin = "https://order.dev.pvarki.fi"
+	s.resolve = func(context.Context, string) (source.Build, error) { return b, nil }
+	for _, tc := range []struct {
+		days []string
+		want int
+	}{{[]string{"-1"}, 400}, {[]string{"7", "8"}, 400}, {[]string{"7"}, 303}} {
+		form := url.Values{"source": {"main"}, "sha": {b.SHA}, "digest": {b.Digest}, "days": tc.days}
+		r = httptest.NewRequest("POST", "/deploy", strings.NewReader(form.Encode()))
+		r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		r.Header.Set("Origin", s.origin)
+		r.AddCookie(&http.Cookie{Name: session, Value: "bob-session"})
+		w = httptest.NewRecorder()
+		s.handler().ServeHTTP(w, r)
+		if w.Code != tc.want {
+			t.Fatal(w.Code, w.Body.String())
+		}
+	}
+	var days int
+	if err = db.QueryRow("SELECT expires_on-(created AT TIME ZONE 'UTC')::date FROM previews WHERE owner_id='bob'").Scan(&days); err != nil || days != 7 {
+		t.Fatal(days, err)
+	}
+}
+
+func TestExpiryDate(t *testing.T) {
+	now := time.Date(2028, 2, 29, 1, 0, 0, 0, time.FixedZone("EET", 7200))
+	for raw, want := range map[string]string{"": "2028-03-29", "1": "2028-02-29", "7": "2028-03-06", "0": "", "-1": "", "2.5": "", "abc": "", "999999999999999": ""} {
+		d, ok := expiryDate(now, raw)
+		if ok != (want != "") || ok && d.Format(time.DateOnly) != want {
+			t.Errorf("%q: %v %v", raw, d, ok)
+		}
 	}
 }

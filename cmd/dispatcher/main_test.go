@@ -9,6 +9,7 @@ import (
 	"os"
 	"strings"
 	"testing"
+	"time"
 )
 
 type cloud struct{ started []job.Request }
@@ -52,7 +53,7 @@ func TestPostgresPreview(t *testing.T) {
 	remote := &cloud{}
 	w := worker{workerDB, target, func(context.Context, string) (source.Build, error) { return b, nil }, remote, func(context.Context, string) bool { return true }}
 	for range 2 {
-		if e := store.Submit(ctx, app, "alice", "alice@opendefence.fi", b); e != nil {
+		if e := store.Submit(ctx, app, "alice", "alice@opendefence.fi", b, time.Date(2030, 1, 19, 23, 30, 0, 0, time.UTC)); e != nil {
 			t.Fatal(e)
 		}
 	}
@@ -92,7 +93,7 @@ func TestPostgresPreview(t *testing.T) {
 	check("Removing")
 	check("Removing")
 	check("Removed")
-	if len(remote.started) != 2 || remote.started[0].Key() != remote.started[1].Key() || !remote.started[1].RequireChanges || remote.started[1].Target != target {
+	if len(remote.started) != 2 || remote.started[0].Expires != "2030-01-19" || remote.started[1].Expires != "2030-01-19" || remote.started[0].Key() != remote.started[1].Key() || !remote.started[1].RequireChanges || remote.started[1].Target != target {
 		t.Fatal(remote.started)
 	}
 }

@@ -10,6 +10,7 @@ mkdir "$dest" || { echo 'Choose a clean build directory first.' >&2; exit 1; }
 cat > "$dest/main.tf" <<'TF'
 locals {
   DEPLOYMENT_NAME = var.DEPLOYMENT_NAME
+  expires         = coalesce(var.EXPIRES, formatdate("YYYY-MM-DD", timeadd(plantimestamp(), "720h")))
 }
 data "azurerm_resource_group" "cluster" {
   name = "rg-k8s-preview-limsakone"
@@ -21,6 +22,10 @@ for file in providers variables vm vnet; do
     s/azurerm_resource_group.cluster/data.azurerm_resource_group.cluster/g
     s/resource_provider_registrations = "legacy"/resource_provider_registrations = "none"/
     s/for_each = local.public_ingress/for_each = { for k, v in local.public_ingress : k => v if startswith(k, "traefik_") }/
-    s/"fi.fdf.pilvi.expires" : local.expires/"limsakone-preview" = "true"/' > "$dest/$file.tf"
+    /"fi.fdf.pilvi.expires" : local.expires/i\
+    "limsakone-preview" = "true"
+    /create_option.*= "Empty"/a\
+  tags = { "fi.fdf.pilvi.expires" = local.expires, "limsakone-preview" = "true" }
+  ' > "$dest/$file.tf"
 done
-cp terraform/preview.tf terraform/preview.tftpl terraform/.terraform.lock.hcl "$dest/"
+cp terraform/expiry.tftest.hcl terraform/preview.tf terraform/preview.tftpl terraform/.terraform.lock.hcl "$dest/"

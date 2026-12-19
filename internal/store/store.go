@@ -7,6 +7,7 @@ import (
 	_ "github.com/jackc/pgx/v5/stdlib"
 	"github.com/pvarki/golang-limsakone/internal/source"
 	"os"
+	"time"
 )
 
 func Open() (*sql.DB, error) {
@@ -21,11 +22,11 @@ func Open() (*sql.DB, error) {
 	db.SetMaxOpenConns(8)
 	return db, db.Ping()
 }
-func Submit(ctx context.Context, db *sql.DB, owner, email string, b source.Build) error {
-	if email == "" || !b.Valid() {
+func Submit(ctx context.Context, db *sql.DB, owner, email string, b source.Build, expires time.Time) error {
+	if expires.IsZero() || email == "" || !b.Valid() {
 		return errors.New("invalid build")
 	}
-	_, e := db.ExecContext(ctx, "INSERT INTO previews(owner_id,owner_email,source,revision,digest) VALUES($1,$2,$3,$4,$5) ON CONFLICT DO NOTHING", owner, email, b.Source, b.SHA, b.Digest)
+	_, e := db.ExecContext(ctx, "INSERT INTO previews(owner_id,owner_email,source,revision,digest,expires_on) VALUES($1,$2,$3,$4,$5,$6) ON CONFLICT DO NOTHING", owner, email, b.Source, b.SHA, b.Digest, expires.UTC())
 	return e
 }
 func Stop(ctx context.Context, db *sql.DB, actor, id string) error {

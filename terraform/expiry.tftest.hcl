@@ -1,0 +1,46 @@
+mock_provider "azurerm" {
+  mock_data "azurerm_resource_group" {
+    defaults = {
+      name     = "rg-k8s-preview-limsakone"
+      location = "northeurope"
+    }
+  }
+}
+
+variables {
+  DEPLOYMENT_NAME = "prv-0123456789ab"
+  GHCR_USER       = ""
+  GHCR_TOKEN      = ""
+  PACKAGE_URL     = "https://example.invalid"
+  PACKAGE_SHA     = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+  SIGNER          = "test"
+}
+
+run "default_expiry" {
+  command = plan
+  assert {
+    condition     = local.expires == formatdate("YYYY-MM-DD", timeadd(plantimestamp(), "720h"))
+    error_message = "Preview expiration must be 30 days after planning."
+  }
+}
+
+run "explicit_expiry" {
+  command = plan
+  variables {
+    EXPIRES = "2030-01-19"
+  }
+  assert {
+    condition = alltrue([for r in concat([
+      azurerm_linux_virtual_machine.node,
+      azurerm_managed_disk.node,
+      azurerm_network_interface.node,
+      azurerm_public_ip.node,
+      azurerm_virtual_network.cluster,
+      azurerm_network_security_group.cluster,
+      azurerm_dns_a_record.node,
+      azurerm_dns_a_record.mtls
+      ], azurerm_dns_a_record.services, azurerm_dns_a_record.mtls_services) :
+    r.tags["fi.fdf.pilvi.expires"] == var.EXPIRES && r.tags["limsakone-preview"] == "true"])
+    error_message = "All taggable preview resources must keep both expiry and preview tags."
+  }
+}

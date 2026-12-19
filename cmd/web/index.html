@@ -10,22 +10,25 @@ h2{font-size:1.1rem;margin:42px 0 16px}article,section{background:white;border-r
 button,a,input{font:inherit;padding:10px 16px;border:1px solid #aeccc1;border-radius:8px}a,button{background:#005e50;color:white;cursor:pointer;text-decoration:none;font-weight:600}
 input,section form{flex:1;min-width:0}button.secondary{color:#264c47;background:transparent}small,code{color:#456362}code{overflow-wrap:anywhere}
 [role=alert]{color:#8f2d19}button:hover,a:hover{filter:brightness(.88)}
+input[name=days]{width:6em}output{color:#456362;font-size:.9rem}
 </style>
+{{define "expiry"}}<label>Days <input type="number" name="days" min="1" step="1" placeholder="30" value="{{.}}"></label><output aria-live="polite"></output>{{end}}
 <header><strong>OPENDEFENCE</strong>{{if .Email}}<small>{{.Email}}</small><form method="post" action="/logout"><button class="secondary">Sign out</button></form>{{end}}</header>
 <main><h1>Platform previews</h1>
 {{if not .Email}}<p>Sign in with your opendefence.fi Workspace account.</p><a href="/login">Sign in with Google</a>
 {{else if .LoginOnly}}<p>Signed in with Google. Preview deployments are not enabled yet.</p>
 {{else}}
+{{if .DeployEnabled}}<script defer src="/expiry.js"></script><p>Days is optional. Leave it blank for 30 days. The expiry date is used for Azure cleanup.</p>{{end}}
 {{if not .DeployEnabled}}<p>Preview deployments are not enabled yet.</p>{{end}}
 {{with .Main}}<article><div><b>OpenDefence · main</b><br><small>v{{.Version}} · {{printf "%.10s" .SHA}}</small></div>
-{{if $.DeployEnabled}}<form action="/deploy" method="post"><input type="hidden" name="source" value="main"><input type="hidden" name="sha" value="{{.SHA}}"><input type="hidden" name="digest" value="{{.Digest}}"><button>Deploy main</button></form>{{end}}</article>{{end}}
+{{if $.DeployEnabled}}<form action="/deploy" method="post"><input type="hidden" name="source" value="main"><input type="hidden" name="sha" value="{{.SHA}}"><input type="hidden" name="digest" value="{{.Digest}}">{{template "expiry" $.Days}}<button>Deploy main</button></form>{{end}}</article>{{end}}
 {{if .MainError}}<p role="alert">Main · {{.MainError}}</p>{{end}}
 <section><form action="/resolve" method="post"><input required type="url" aria-label="Platform pull request URL" placeholder="https://github.com/pvarki/opendefence-platform/pull/…" name="source" value="{{.Input}}"><button>Check PR</button></form></section>
 {{if .Error}}<p role="alert">{{.Error}}</p>{{end}}
 {{with .Build}}<article><div><b>{{.Source}} · {{.Version}}</b><br><code>{{.SHA}}</code></div>
-{{if $.DeployEnabled}}<form action="/deploy" method="post"><input type="hidden" name="source" value="{{.Source}}"><input type="hidden" name="sha" value="{{.SHA}}"><input type="hidden" name="digest" value="{{.Digest}}"><button>Deploy</button></form>{{end}}</article>{{end}}
+{{if $.DeployEnabled}}<form action="/deploy" method="post"><input type="hidden" name="source" value="{{.Source}}"><input type="hidden" name="sha" value="{{.SHA}}"><input type="hidden" name="digest" value="{{.Digest}}">{{template "expiry" $.Days}}<button>Deploy</button></form>{{end}}</article>{{end}}
 <h2>Workspace previews</h2>
-{{range .Items}}<article><div><b>{{.Name}}</b> · {{.Owner}}<br><b>{{.Source}}</b> · <code>{{.Revision}}</code><br>{{.State}}{{if .Stop}} · Stop requested{{with .StoppedBy}} by {{.}}{{end}}{{end}}<br><small>{{.Message}}</small></div>
+{{range .Items}}<article><div><b>{{.Name}}</b> · {{.Owner}}<br><b>{{.Source}}</b> · <code>{{.Revision}}</code><br>{{.State}}{{with .Expires}} · Expires {{.}} UTC{{end}}{{if .Stop}} · Stop requested{{with .StoppedBy}} by {{.}}{{end}}{{end}}<br><small>{{.Message}}</small></div>
 {{if .URL}}<a href="{{.URL}}" target="_blank" rel="noopener">Open ↗</a>{{end}}
 {{if and $.DeployEnabled (not .Stop) (ne .State "Removed") (ne .State "Blocked")}}<details><summary>Destroy</summary><form method="post" action="/destroy"><input type="hidden" name="id" value="{{.ID}}"><button class="secondary">Destroy {{.Name}}</button></form></details>{{end}}</article>
 {{else}}<p>No active previews.</p>{{end}}

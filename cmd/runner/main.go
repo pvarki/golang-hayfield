@@ -95,6 +95,9 @@ func execute(ctx context.Context) error {
 	env := []string{"HOME=" + dir, "PATH=/usr/local/bin:/usr/bin:/bin", "TF_IN_AUTOMATION=true", "ARM_USE_MSI=true", "ARM_USE_AZUREAD=true", "ARM_USE_CLI=false", "ARM_TENANT_ID=" + job.Tenant, "ARM_SUBSCRIPTION_ID=" + job.Solution, "ARM_MSI_ENDPOINT=http://" + listener.Addr().String() + "/token",
 		"TF_VAR_SUBSCRIPTION_ID=" + job.Solution, "TF_VAR_USE_MANAGED_IDENTITY=true", "TF_VAR_DEPLOYMENT_NAME=" + q.Name(), "TF_VAR_RESOURCE_GROUP_NAME_PREFIX=" + job.Prefix, "TF_VAR_ZONE_DNS_NAME=" + job.Zone, "TF_VAR_ZONE_RESOURCE_GROUP=FDF-PVARKI-SOLUTION-static", "TF_VAR_SSH_PUBLIC_KEY=" + key,
 		"TF_VAR_GHCR_USER=", "TF_VAR_GHCR_TOKEN=", "TF_VAR_PACKAGE_URL=" + url, "TF_VAR_PACKAGE_SHA=" + strings.TrimPrefix(q.Build.Digest, "sha256:"), "TF_VAR_SIGNER=" + q.Build.Signer(), "TF_VAR_UI_THEME=fdf"}
+	if q.Expires != "" {
+		env = append(env, "TF_VAR_EXPIRES="+q.Expires)
+	}
 	return terraform(q, filepath.Join(dir, "preview.tfplan"), func(expected int, args ...string) error {
 		log.Printf("terraform %s", args[0])
 		cmd := exec.CommandContext(ctx, "/usr/local/bin/terraform", append(args, "-no-color")...)

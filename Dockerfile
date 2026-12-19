@@ -21,7 +21,7 @@ ENTRYPOINT ["/dispatcher"]
 FROM hashicorp/terraform:1.16.7 AS providers
 WORKDIR /deployment
 COPY build/root/ ./
-RUN terraform init -backend=false -input=false -lockfile=readonly && terraform validate && mv .terraform/providers /providers && rm -r .terraform && mkdir /scratch && chmod 1777 /scratch
+RUN terraform init -backend=false -input=false -lockfile=readonly && terraform validate && terraform test && mv .terraform/providers /providers && rm -r .terraform expiry.tftest.hcl && mkdir /scratch && chmod 1777 /scratch
 FROM base AS runner
 COPY --from=providers /bin/terraform /usr/local/bin/terraform
 COPY --from=providers /providers /providers
