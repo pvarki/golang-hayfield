@@ -26,5 +26,9 @@ func main() {
 	if e != nil {
 		log.Fatal(e)
 	}
+	if b.TIP {
+		fmt.Printf("%s %s TIP connected %s\n", b.Source, b.SHA, b.Digest)
+		return
+	}
 	fmt.Printf("%s %s %s %s run %d\n", b.Source, b.SHA, b.Version, b.Digest, b.RunID)
 }

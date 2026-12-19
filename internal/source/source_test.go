@@ -2,6 +2,7 @@ package source
 
 import (
 	"context"
+	"crypto/sha256"
 	"errors"
 	"fmt"
 	"io"
@@ -26,7 +27,7 @@ func TestSources(t *testing.T) {
 func TestResolve(t *testing.T) {
 	head := strings.Repeat("a", 40)
 	digest := "sha256:" + strings.Repeat("b", 64)
-	label := "preview-pr-174-" + head
+	link := "https://codeload.github.com/" + Repo + "/legacy.tar.gz/" + head + "?token=temp"
 	asset := func(v string) string {
 		return fmt.Sprintf(`[{"name":"online-zarf-package-opendefence-cloud-amd64-%s.tar.zst","id":123,"digest":"%s","uploader":{"login":"github-actions[bot]"}}]`, v, digest)
 	}
@@ -36,13 +37,22 @@ func TestResolve(t *testing.T) {
 		"/git/ref/tags/v2026.12.6":                             fmt.Sprintf(`{"object":{"type":"commit","sha":"%s"}}`, head),
 		"/releases/tags/v2026.12.6":                            fmt.Sprintf(`{"tag_name":"v2026.12.6","assets":%s}`, asset("2026.12.6")),
 		"/pulls/174":                                           fmt.Sprintf(`{"number":174,"state":"open","head":{"repo":{"id":1110870409},"sha":"%s"},"base":{"repo":{"id":1110870409}}}`, head),
-		"/releases/tags/" + label:                              fmt.Sprintf(`{"tag_name":"%s","body":"Preview run 85","prerelease":true,"assets":%s}`, label, asset(version("174", head))),
-		"/actions/runs/85":                                     fmt.Sprintf(`{"id":85,"display_title":"%s","head_branch":"main","path":".github/workflows/preview.yml","event":"workflow_run","conclusion":"success"}`, label),
-		"/actions/runs/85/jobs":                                fmt.Sprintf(`{"jobs":[{"name":"Published 123 %s","conclusion":"success"}]}`, digest),
 	}
 	c := Client{Token: func(context.Context) (string, error) { return "test", nil }, HTTP: &http.Client{Transport: transport(func(r *http.Request) (*http.Response, error) {
+		if r.URL.String() == link {
+			if r.Header.Get("Authorization") != "" {
+				t.Fatal("credentials forwarded")
+			}
+			return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader("source"))}, nil
+		}
 		if r.URL.Host != "api.github.com" {
 			t.Fatal(r.URL.Host)
+		}
+		if r.URL.Path == "/repos/"+Repo+"/tarball/"+head {
+			if r.Header.Get("Authorization") != "Bearer test" {
+				t.Fatal("missing auth")
+			}
+			return &http.Response{StatusCode: 302, Header: http.Header{"Location": {link}}, Body: http.NoBody}, nil
 		}
 		body, ok := routes[strings.TrimPrefix(r.URL.RequestURI(), "/repos/"+Repo)]
 		code := 200
@@ -57,12 +67,18 @@ func TestResolve(t *testing.T) {
 		t.Fatal(main, e)
 	}
 	pr, e := c.Resolve(ctx, prefix+"174")
-	if e != nil || pr.RunID != 85 || pr.Signer() == main.Signer() {
+	if e != nil || !pr.Valid() || !pr.TIP || pr.Signer() != "" || pr.Digest != fmt.Sprintf("sha256:%x", sha256.Sum256([]byte("source"))) {
 		t.Fatal(pr, e)
 	}
-	routes["/actions/runs/85/jobs"] = strings.ReplaceAll(routes["/actions/runs/85/jobs"], "123", "999")
-	if _, e = c.Resolve(ctx, pr.Source); !errors.Is(e, Pending) {
-		t.Fatal("wrong receipt accepted")
+	legacy := pr
+	legacy.TIP = false
+	legacy.AssetID, legacy.RunID = 123, 85
+	if !legacy.Valid() || legacy.Signer() == "" || legacy.AcceptsURL(link) {
+		t.Fatal("legacy recovery")
+	}
+	link = strings.Replace(link, head, "other", 1)
+	if _, e = c.Resolve(ctx, pr.Source); !errors.Is(e, Unavailable) {
+		t.Fatal("changed archive accepted")
 	}
 	routes["/pulls/174"] = strings.Replace(routes["/pulls/174"], "1110870409", "2", 1)
 	if _, e = c.Resolve(ctx, pr.Source); e == nil || errors.Is(e, Pending) {

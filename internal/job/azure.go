@@ -11,7 +11,6 @@ import (
 	"github.com/Azure/azure-sdk-for-go/sdk/azidentity"
 	"io"
 	"net/http"
-	"net/url"
 	"reflect"
 	"sort"
 	"strings"
@@ -227,8 +226,7 @@ func (a *Azure) bind(ctx context.Context, q Request, id string, asset *string) e
 		v.Run = id
 		v.Claimed = claim
 		if claim && !q.Destroy {
-			u, err := url.Parse(v.URL)
-			if err != nil || u.Scheme != "https" || u.Host != "release-assets.githubusercontent.com" || u.User != nil {
+			if !q.Build.AcceptsURL(v.URL) {
 				return Conflict
 			}
 			*asset = v.URL

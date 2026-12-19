@@ -7,13 +7,16 @@ apt-get -o DPkg::Lock::Timeout=300 install -y ca-certificates curl jq
 work=$(mktemp -d)
 trap 'rm -r "$work"' EXIT
 cd "$work"
-# The URL authorizes only this asset and expires shortly. Download before cluster setup.
-curl --fail --silent --retry 4 -o package.tar.zst "$(echo '${PACKAGE_URL}' | base64 -d)"
-echo "${PACKAGE_SHA}  package.tar.zst" | sha256sum -c -
+# The URL authorizes only this archive and expires shortly. Download before cluster setup.
+curl --fail --silent --retry 4 -o archive "$(echo '${PACKAGE_URL}' | base64 -d)"
+echo "${PACKAGE_SHA}  archive" | sha256sum -c -
 curl -fsSL --retry 4 https://github.com/zarf-dev/zarf/releases/download/v0.77.0/zarf_v0.77.0_Linux_amd64 -o zarf
 echo '7e335ffe9861d6ce254d75b31fde9c96c0fa83469c82cd20228b27e63d18dd85  zarf' | sha256sum -c -
 chmod 700 zarf
+%{ if !TIP ~}
+mv archive package.tar.zst
 ./zarf package verify package.tar.zst --certificate-identity '${SIGNER}' --certificate-oidc-issuer https://token.actions.githubusercontent.com
+%{ endif ~}
 echo 'fs.inotify.max_user_watches=524288
 fs.inotify.max_user_instances=512' > /etc/sysctl.d/99-inotify.conf
 sysctl --system >/dev/null
@@ -27,6 +30,29 @@ curl -fsSL --retry 4 https://get.k3s.io | INSTALL_K3S_VERSION='${K3S_VERSION}' I
 export KUBECONFIG=/etc/rancher/k3s/k3s.yaml
 until k3s kubectl get nodes --no-headers | grep -q Ready; do sleep 3; done
 k3s kubectl wait --for=condition=Ready node --all --timeout=180s
+%{ if TIP ~}
+# Build only on this VM, without a GitHub token or runner credentials.
+apt-get -o DPkg::Lock::Timeout=300 install -y git
+fetch_tool() {
+  curl -fsSL --retry 4 "$1" -o "$2"
+  echo "$3  $2" | sha256sum -c -
+}
+fetch_tool https://github.com/mikefarah/yq/releases/download/${YQ_VERSION}/yq_linux_amd64 yq fa52a4e758c63d38299163fbdd1edfb4c4963247918bf9c1c5d31d84789eded4
+fetch_tool https://get.helm.sh/helm-${HELM_VERSION}-linux-amd64.tar.gz helm.tar.gz 15e041a93a590dce8100f39385cd98c84a765c9e36aeeb9e2dc6ff9e4769e2e0
+fetch_tool https://github.com/go-task/task/releases/download/${TASK_VERSION}/task_linux_amd64.tar.gz task.tar.gz 02c679ffae53dca791804847d78b31731615894e292948397c971c87ac9e95bd
+tar xzf helm.tar.gz --strip-components=1 linux-amd64/helm
+tar xzf task.tar.gz task
+chmod 700 yq helm task
+export PATH="$work:$PATH"
+mkdir src
+tar xzf archive --strip-components=1 --no-same-owner -C src
+(
+  cd src
+  git init -q
+  task --yes zarf:package:cloud ZARF_CONNECTED=true ZARF_PACKAGE_VERSION=0.0.0-tip.${HEAD_SHA}
+)
+mv src/zarf-package-opendefence-cloud-amd64-0.0.0-tip.${HEAD_SHA}.tar.zst package.tar.zst
+%{ endif ~}
 ./zarf package deploy package.tar.zst --connected --confirm \
  --set-variables OPENDEFENCE_HOST=${DEPLOYMENT_DNS},LETSENCRYPT_ENVIRONMENT=production,UI_THEME=fdf,EXTERNAL_JWT_PUBKEY_B64=${EXTERNAL_JWT_PUBKEY_B64}
 k3s kubectl rollout status deployment/rmapi -n opendefence-system --timeout=600s

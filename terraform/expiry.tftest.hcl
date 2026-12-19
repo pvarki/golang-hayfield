@@ -56,7 +56,29 @@ run "enrollment_public_key" {
     EXTERNAL_JWT_PUBKEY_B64 = base64encode("-----BEGIN PUBLIC KEY-----\nfixture\n-----END PUBLIC KEY-----\n")
   }
   assert {
+    condition     = strcontains(base64decode(local.node_userdata), "package verify package.tar.zst") && !strcontains(base64decode(local.node_userdata), "task --yes")
+    error_message = "Main must verify its signed package without building PR source."
+  }
+  assert {
     condition     = strcontains(base64decode(azurerm_linux_virtual_machine.node.user_data), ",EXTERNAL_JWT_PUBKEY_B64=${var.EXTERNAL_JWT_PUBKEY_B64}\n")
     error_message = "The preview VM must pass the public key to the Zarf deployment."
+  }
+}
+
+run "tip" {
+  command = plan
+  override_resource {
+    override_during = plan
+    target          = azurerm_dns_a_record.node
+    values          = { fqdn = "happy-goat.preview.solution.dev.pvarki.fi." }
+  }
+  variables {
+    DEPLOYMENT_TYPE    = "TIP"
+    DEPLOYMENT_POINTER = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    SIGNER             = ""
+  }
+  assert {
+    condition     = alltrue([for expected in ["task --yes zarf:package:cloud ZARF_CONNECTED=true", var.DEPLOYMENT_POINTER, "package deploy package.tar.zst --connected", "sha256sum -c"] : strcontains(base64decode(local.node_userdata), expected)]) && !strcontains(base64decode(local.node_userdata), "package verify")
+    error_message = "TIP must check the pinned source, build online and deploy connected."
   }
 }

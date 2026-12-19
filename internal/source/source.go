@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"regexp"
 	"strings"
 	"time"
@@ -29,10 +30,18 @@ type Build struct {
 	Digest  string
 	RunID   int64
 	AssetID int64
+	TIP     bool `json:",omitempty"`
 }
 
 func (b Build) Valid() bool {
-	return sha.MatchString(b.SHA) && digest.MatchString(b.Digest) && b.RunID > 0 && b.AssetID > 0 && b.validVersion()
+	if !sha.MatchString(b.SHA) || !digest.MatchString(b.Digest) || !b.validVersion() {
+		return false
+	}
+	if b.TIP {
+		return b.Source != "main" && b.RunID == 0 && b.AssetID == 0
+	}
+	// Preserve the request format of previously signed PR packages for destruction.
+	return b.RunID > 0 && b.AssetID > 0
 }
 
 type Client struct {
@@ -151,29 +160,58 @@ func selectAsset(b Build, assets []asset) (Build, error) {
 	return b, nil
 }
 func (b Build) Signer() string {
+	if b.TIP {
+		return ""
+	}
 	if b.Source != "main" {
 		return "https://github.com/" + Repo + "/.github/workflows/preview.yml@refs/heads/main"
 	}
 	return fmt.Sprintf("https://github.com/%s/.github/workflows/release.yml@refs/tags/v%s", Repo, b.Version)
 }
 
-// Request a temporary URL for this release asset only. Never forward the
-// GitHub credential or log the redirect (it is itself a short-lived secret).
+func noRedirect(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+
+func (b Build) AcceptsURL(raw string) bool {
+	u, err := url.Parse(raw)
+	if err != nil || u.Scheme != "https" || u.User != nil || u.Fragment != "" {
+		return false
+	}
+	if b.TIP {
+		return u.Host == "codeload.github.com" && u.EscapedPath() == "/"+Repo+"/legacy.tar.gz/"+b.SHA
+	}
+	return u.Host == "release-assets.githubusercontent.com"
+}
+
 func (b Build) DownloadURL(ctx context.Context, token string) (string, error) {
-	if !b.Valid() || token == "" {
+	if !b.Valid() {
 		return "", Unavailable
 	}
-	req, _ := http.NewRequestWithContext(ctx, "GET", fmt.Sprintf("https://api.github.com/repos/%s/releases/assets/%d", Repo, b.AssetID), nil)
-	req.Header.Set("Accept", "application/octet-stream")
+	return b.downloadURL(ctx, token, &http.Client{Timeout: 15 * time.Second, CheckRedirect: noRedirect})
+}
+
+func (b Build) downloadURL(ctx context.Context, token string, client *http.Client) (string, error) {
+	if token == "" {
+		return "", Unavailable
+	}
+	path := fmt.Sprintf("/releases/assets/%d", b.AssetID)
+	if b.TIP {
+		path = "/tarball/" + b.SHA
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, "https://api.github.com/repos/"+Repo+path, nil)
+	if err != nil {
+		return "", Unavailable
+	}
+	if !b.TIP {
+		req.Header.Set("Accept", "application/octet-stream")
+	}
 	req.Header.Set("Authorization", "Bearer "+token)
-	client := http.Client{Timeout: 15 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
-	r, e := client.Do(req)
-	if e != nil {
+	r, err := client.Do(req)
+	if err != nil {
 		return "", Unavailable
 	}
 	defer r.Body.Close()
-	u, e := r.Location()
-	if e != nil || r.StatusCode != 302 || u.Scheme != "https" || u.Host != "release-assets.githubusercontent.com" || u.User != nil {
+	u, err := r.Location()
+	if err != nil || r.StatusCode != http.StatusFound || !b.AcceptsURL(u.String()) {
 		return "", Unavailable
 	}
 	return u.String(), nil

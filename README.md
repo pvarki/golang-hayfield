@@ -2,7 +2,7 @@
 
 Development preview portal for OpenDefence. Google Workspace members at
 `opendefence.fi` can deploy the signed online package for the exact current
-platform main commit or a verified platform PR. The optional **Days**
+platform main commit or build an open platform PR from source. The optional **Days**
 field defaults to 30. The portal calculates a UTC date at submission and
 passes it as Terraform `EXPIRES`. The external cleanup service uses the
 `fi.fdf.pilvi.expires` tag. The portal has no expiry scheduler. External
@@ -41,13 +41,12 @@ resolved commit and deploy. For a read-only check, run
 GH_TOKEN="$(gh auth token)" go run ./cmd/resolve https://github.com/pvarki/opendefence-platform/pull/174
 ```
 
-PR publishing requires review and installation of [preview.yml](integrations/preview.yml)
-as `.github/workflows/preview.yml` on the protected main branch of
-`pvarki/opendefence-platform`. It is inactive here. After the PR checks pass,
-separate jobs build the untrusted head, sign the archive and publish a
-prerelease. The resolver checks the exact head, publisher run, asset ID and
-digest. Missing packages stay pending. Forks and component repositories
-are unsupported. Signed PR code still needs an isolated environment.
+PR links use TIP. The web app and dispatcher check the open PR head and
+SHA-256 of its GitHub source archive. The VM verifies the archive, builds
+the cloud package with ZARF_CONNECTED=true and deploys it online. No PR
+release or publisher workflow is required. Forks are rejected. Only deploy
+trusted changes because the PR task runs as root on the preview VM.
+Existing packaged previews retain their saved runner and destroy metadata.
 
 ## Architecture
 
@@ -176,7 +175,7 @@ done
 The root script requires a clean build/root directory. It selects only the
 pinned infrastructure files and keeps the expiry tag on preview resources,
 including the managed data disk. The shared group and zone have no per-preview
-expiry. The runner build tests the default and override with mock providers. Preview bootstrap uses
+expiry. The runner build tests the default and override with mock providers. Main bootstrap uses
 the release archive, verifies its digest and Zarf signer, then deploys in
 connected mode. No PR-controlled Terraform, shell parameters or runner image.
 The VM needs outbound access. Only HTTP and HTTPS are open to the public.
