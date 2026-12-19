@@ -22,8 +22,12 @@ func (fakeToken) GetToken(context.Context, policy.TokenRequestOptions) (azcore.A
 type transport func(*http.Request) (*http.Response, error)
 
 func (f transport) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
+func testRequest() Request {
+	return Request{ID: Order, Target: Target{JobID: "/subscriptions/" + Order + "/resourceGroups/test/providers/Microsoft.App/jobs/deploy", Image: "arkidevcr-f5eggaemh3b7fva6.azurecr.io/test@sha256:" + strings.Repeat("a", 64), RunnerID: Solution}, Build: source.Build{Source: "main", SHA: strings.Repeat("a", 40), Digest: "sha256:" + strings.Repeat("b", 64), Version: "2026.12.6", AssetID: 2, RunID: 3}}
+}
+
 func TestLostStartClaimAndRecovery(t *testing.T) {
-	q := Request{ID: Order, Target: Target{JobID: "/subscriptions/" + Order + "/resourceGroups/test/providers/Microsoft.App/jobs/deploy", Image: "arkidevcr-f5eggaemh3b7fva6.azurecr.io/test@sha256:" + strings.Repeat("a", 64), RunnerID: Solution}, Build: source.Build{Source: "main", SHA: strings.Repeat("a", 40), Digest: "sha256:" + strings.Repeat("b", 64), Version: "2026.12.6", AssetID: 2, RunID: 3}}
+	q := testRequest()
 	var blob string
 	posts := 0
 	status := "Running"
@@ -86,5 +90,29 @@ func TestLostStartClaimAndRecovery(t *testing.T) {
 	template.Containers[0].Image = "other"
 	if _, e := a.Poll(ctx, q, "deploy-123"); !errors.Is(e, Conflict) {
 		t.Fatal("wrong image accepted")
+	}
+}
+
+func TestDestroyDoesNotRequestAsset(t *testing.T) {
+	q := testRequest()
+	q.Destroy = true
+	posted := false
+	a := Azure{cred: fakeToken{}, http: &http.Client{Transport: transport(func(r *http.Request) (*http.Response, error) {
+		code := 404
+		switch r.Method {
+		case "PUT":
+			data, _ := io.ReadAll(r.Body)
+			if strings.Contains(string(data), "URL") {
+				t.Fatal("destroy contains URL")
+			}
+			code = 201
+		case "POST":
+			posted = true
+			return nil, errors.New("response lost")
+		}
+		return &http.Response{StatusCode: code, Body: io.NopCloser(strings.NewReader(""))}, nil
+	})}}
+	if _, err := a.Start(t.Context(), q); err == nil || !posted {
+		t.Fatal("destroy did not reach job start without GitHub", err)
 	}
 }

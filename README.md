@@ -3,7 +3,7 @@
 Development preview portal for OpenDefence. Google Workspace members at
 `opendefence.fi` can deploy the signed online package for the exact current
 platform main commit or a verified platform PR. No approvals, scheduling or automatic expiration.
-Use **Destroy** when finished. Azure rollout is pending.
+Use **Destroy** when finished. The development web app is read-only during rollout.
 
 ## Try the resolver without deploying
 
@@ -48,11 +48,12 @@ Attach one to each workload and grant each pull access to its own ACR image.
 
 Treat job start permission as privileged. It can override a whole execution
 template. Keep the web app away from ARM job actions, Blob state and runner
-secrets. Scope permissions at the smallest practical level. The Terraform
-root creates resource groups and writes DNS records in the target subscription.
-Review any subscription-wide role before granting it. For stronger isolation
-use dedicated storage accounts or container-scoped access. Existing state in
-`deliveries` is sensitive.
+secrets. Scope permissions at the smallest practical level. In SOLUTION-Dev precreate the
+North Europe resource group `rg-k8s-preview-limsakone` and delegate
+`preview.solution.dev.pvarki.fi` to a separate zone in
+`FDF-PVARKI-SOLUTION-static`. Grant the runner Contributor on the preview
+group and DNS Zone Contributor on the child zone. The group and zone
+survive preview destruction. Leave subscription-wide permissions unset.
 
 ## Setup
 
@@ -82,13 +83,14 @@ use dedicated storage accounts or container-scoped access. Existing state in
    permissions. Install on pvarki/opendefence-platform only.
    Grant read access to Contents, Pull requests and Actions.
 4. Create the private `deployment-operations` ledger container alongside
-   `deliveries` in `arkitfstate`. Disable lifecycle deletion on the ledger.
+   the private `limsakone-state` container in `arkitfstate`. Disable lifecycle deletion on the ledger.
    The new UUID-based workspaces are reserved for this service. Do not
    point other pipelines at them. No legacy instance adoption.
 5. Configure a manual job with one replica, one completion, zero retries,
-   7200 seconds timeout, 1 CPU and 2 GiB. Define ACA secrets `ssh-public-key`
-   and `asset-token` (fine-grained read-only Contents token for the platform
-   repository) via Key Vault. No default job arguments. The runner requires
+   7200 seconds timeout, 1 CPU and 2 GiB. Supply only `ssh-public-key`
+   via Key Vault. The dispatcher obtains the temporary download URL using
+   its GitHub App and stores it in the ledger until the runner claims it.
+   The runner has no GitHub credentials. No default job arguments. The runner requires
    a matching request and conditional execution claim. A signed temporary
    GitHub download URL reaches VM user data and Terraform state. Only the
    pinned archive can be downloaded with it. Treat state as confidential.
@@ -119,8 +121,8 @@ The root script requires a clean build/root directory. It selects only the
 pinned infrastructure files and replaces expiry tags. Preview bootstrap uses
 the release archive, verifies its digest and Zarf signer, then deploys in
 connected mode. No PR-controlled Terraform, shell parameters or runner image.
-The VM needs outbound access. Review the upstream ingress rules, including
-SSH, and restrict to development networks before rollout.
+The VM needs outbound access. Only HTTP and HTTPS are open to the public.
+Use Azure Run Command for operator diagnostics. SSH ingress is omitted.
 
 ## Recovery
 
