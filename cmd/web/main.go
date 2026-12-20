@@ -13,7 +13,9 @@ import (
 	"net/url"
 	"os"
 	"strconv"
+	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/coreos/go-oidc/v3/oidc"
 	"github.com/pvarki/golang-limsakone/internal/enrollment"
@@ -121,13 +123,13 @@ func expiryDate(now time.Time, raw string) (time.Time, bool) {
 }
 
 type item struct {
-	Expires                                                           string
+	Expires, Comment                                                  string
 	CanEnroll                                                         bool
 	ID, Name, Owner, StoppedBy, Source, Revision, State, Message, URL string
 	Stop                                                              bool
 }
 type view struct {
-	Days                string
+	Days, Comment       string
 	Code, Link          string
 	DeployEnabled       bool
 	LoginOnly           bool
@@ -201,10 +203,16 @@ func (s web) portal(w http.ResponseWriter, r *http.Request) {
 			}
 		case "/resolve", "/deploy":
 			for field, values := range r.PostForm {
-				if len(values) != 1 || (field != "source" && field != "sha" && field != "digest" && !(field == "days" && r.URL.Path == "/deploy")) {
+				option := r.URL.Path == "/deploy" && (field == "days" || field == "comment")
+				if len(values) != 1 || (!option && field != "source" && field != "sha" && field != "digest") {
 					http.Error(w, "Invalid submission", 400)
 					return
 				}
+			}
+			v.Comment = strings.TrimSpace(strings.ReplaceAll(r.PostForm.Get("comment"), "\r\n", "\n"))
+			if !utf8.ValidString(v.Comment) || strings.ContainsRune(v.Comment, 0) || utf8.RuneCountInString(v.Comment) > 300 {
+				http.Error(w, "Enter a comment of up to 300 characters.", 400)
+				return
 			}
 			v.Days = r.PostForm.Get("days")
 			expires, valid := expiryDate(time.Now(), v.Days)
@@ -223,7 +231,7 @@ func (s web) portal(w http.ResponseWriter, r *http.Request) {
 				v.Error = source.Changed.Error()
 				v.Build = &b
 			default:
-				if e = store.Submit(ctx, s.db, owner, v.Email, b, expires); e != nil {
+				if e = store.Submit(ctx, s.db, owner, v.Email, b, expires, v.Comment); e != nil {
 					unavailable(w)
 					return
 				}
@@ -250,7 +258,7 @@ func (s web) portal(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	rows, e := s.db.QueryContext(ctx, `SELECT id,source,left(revision,10),state,message,stop,
- coalesce(owner_email,'Unknown creator'),coalesce(stop_requested_by,''),coalesce(to_char(expires_on,'YYYY-MM-DD'),''), owner_id=$1 AND enrollment_version IS NOT NULL, coalesce(pet_name,''),coalesce(dns_zone,'') FROM previews
+ coalesce(owner_email,'Unknown creator'),coalesce(stop_requested_by,''),coalesce(to_char(expires_on,'YYYY-MM-DD'),''), owner_id=$1 AND enrollment_version IS NOT NULL, coalesce(pet_name,''),coalesce(dns_zone,''),comment FROM previews
  WHERE state!='Removed' OR (owner_id=$1 AND message!='')
  ORDER BY state='Removed',created DESC LIMIT 100`, owner)
 	if e != nil {
@@ -261,7 +269,7 @@ func (s web) portal(w http.ResponseWriter, r *http.Request) {
 	for rows.Next() {
 		var i item
 		var zone string
-		if rows.Scan(&i.ID, &i.Source, &i.Revision, &i.State, &i.Message, &i.Stop, &i.Owner, &i.StoppedBy, &i.Expires, &i.CanEnroll, &i.Name, &zone) != nil {
+		if rows.Scan(&i.ID, &i.Source, &i.Revision, &i.State, &i.Message, &i.Stop, &i.Owner, &i.StoppedBy, &i.Expires, &i.CanEnroll, &i.Name, &zone, &i.Comment) != nil {
 			unavailable(w)
 			return
 		}
