@@ -1,6 +1,6 @@
 # Hayfield for OpenDefence platform previews
 
-> Historical planning document. For the deployed Go service, follow the [current setup](../README.md) and [Dev inventory](https://github.com/pvarki/terraform-static-infra/pull/62). The access checks and proposed permissions below predate the dedicated vault, preview group and state container.
+> Historical planning document. For the deployed Go service, follow the [current setup](operations.md#setup) and [Dev inventory](https://github.com/pvarki/terraform-static-infra/pull/62). The access checks and proposed permissions below predate the dedicated vault, preview group and state container.
 
 19 December 2026 · Implementation plan · [ACA environments and access](aca_jobs_handoff.md)
 
@@ -11,8 +11,7 @@ Any signed-in Workspace member can confirm Destroy for any preview.
 
 Start with PVARKI development. Run both Container Apps and the manual ACA job in
 FDF-PVARKI-ORDER-Dev and create disposable instances in FDF-PVARKI-SOLUTION-Dev.
-Google sign-in and GitHub access require connectivity. Keep this first
-release independent of the island network.
+Google sign-in and GitHub access require connectivity.
 
 ## One screen
 
