@@ -11,6 +11,7 @@ import (
 	"os"
 	"time"
 
+	"github.com/pvarki/golang-limsakone/internal/enrollment"
 	"github.com/pvarki/golang-limsakone/internal/job"
 	"github.com/pvarki/golang-limsakone/internal/source"
 	"github.com/pvarki/golang-limsakone/internal/store"
@@ -21,11 +22,12 @@ type executor interface {
 	Poll(context.Context, job.Request, string) (string, error)
 }
 type worker struct {
-	db      *sql.DB
-	target  job.Target
-	resolve func(context.Context, string) (source.Build, error)
-	azure   executor
-	health  func(context.Context, string) bool
+	db       *sql.DB
+	target   job.Target
+	resolve  func(context.Context, string) (source.Build, error)
+	azure    executor
+	health   func(context.Context, string) bool
+	allocate func(context.Context) (string, string, error)
 }
 
 func healthy(ctx context.Context, name string) bool {
@@ -102,7 +104,14 @@ func (w worker) step(ctx context.Context) error {
 		if total >= 10 || mine >= 2 {
 			return save("Removed", "Preview limit reached. Remove an existing preview first.", 0)
 		}
-		q := job.Request{Target: w.target, Build: b, ID: id, Expires: expires}
+		version, public, err := w.allocate(ctx)
+		if err != nil || public == "" || version == "" {
+			return save(state, "Enrollment key unavailable. Retrying.", 60)
+		}
+		if _, e = tx.ExecContext(ctx, "UPDATE previews SET enrollment_version=$2 WHERE id=$1", id, version); e != nil {
+			return e
+		}
+		q := job.Request{Target: w.target, Build: b, ID: id, Expires: expires, EnrollmentKey: public}
 		if !q.Valid() {
 			return job.Conflict
 		}
@@ -196,7 +205,11 @@ func main() {
 		}
 		return q.Build.DownloadURL(ctx, token)
 	}
-	w := worker{db, target, gh.Resolve, a, healthy}
+	vault, err := enrollment.New(id)
+	if err != nil {
+		log.Fatal("invalid enrollment vault configuration")
+	}
+	w := worker{db, target, gh.Resolve, a, healthy, vault.Allocate}
 	if os.Getenv("DISPATCH_ENABLED") != "true" {
 		log.Fatal("set DISPATCH_ENABLED=true to start dispatch")
 	}

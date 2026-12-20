@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/coreos/go-oidc/v3/oidc"
+	"github.com/pvarki/golang-limsakone/internal/enrollment"
 	"github.com/pvarki/golang-limsakone/internal/job"
 	"github.com/pvarki/golang-limsakone/internal/source"
 	"github.com/pvarki/golang-limsakone/internal/store"
@@ -35,6 +36,7 @@ var page = template.Must(template.New("portal").Parse(html))
 
 type web struct {
 	deployEnabled bool
+	issue         func(context.Context, string, string, string) (string, error)
 	db            *sql.DB
 	auth          oauth2.Config
 	verifier      *oidc.IDTokenVerifier
@@ -120,11 +122,13 @@ func expiryDate(now time.Time, raw string) (time.Time, bool) {
 
 type item struct {
 	Expires                                                           string
+	CanEnroll                                                         bool
 	ID, Name, Owner, StoppedBy, Source, Revision, State, Message, URL string
 	Stop                                                              bool
 }
 type view struct {
 	Days                string
+	Code, Link          string
 	DeployEnabled       bool
 	LoginOnly           bool
 	Email, Error, Input string
@@ -160,6 +164,35 @@ func (s web) portal(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 			cookie(w, session, "", -1)
+		case "/enroll":
+			if len(r.PostForm) != 1 || len(r.PostForm["id"]) != 1 {
+				http.Error(w, "Invalid submission", 400)
+				return
+			}
+			var id, version string
+			err := s.db.QueryRowContext(ctx, `SELECT id,enrollment_version FROM previews WHERE id::text=$1 AND owner_id=$2 AND state='Ready' AND NOT stop AND enrollment_version IS NOT NULL`, r.PostForm.Get("id"), owner).Scan(&id, &version)
+			if err == sql.ErrNoRows {
+				http.Error(w, "Enrollment unavailable", 403)
+				return
+			}
+			if err != nil {
+				unavailable(w)
+				return
+			}
+			origin, _ := url.Parse(s.origin)
+			code, err := s.issue(ctx, id, version, origin.Hostname())
+			if err != nil {
+				http.Error(w, "Could not generate an admin code. Check preview health and retry.", 502)
+				return
+			}
+			log.Printf("admin code issued for preview %s to owner %s", id, owner)
+			v.Code = code
+			v.Link = "https://" + (job.Request{ID: id}).Name() + "." + job.Zone + "/login?code=" + url.QueryEscape(code)
+			w.Header().Set("Referrer-Policy", "no-referrer")
+			if err := page.Execute(w, v); err != nil {
+				log.Print("render failed")
+			}
+			return
 		case "/destroy":
 			if e = store.Stop(ctx, s.db, v.Email, r.PostForm.Get("id")); e != nil {
 				unavailable(w)
@@ -216,7 +249,7 @@ func (s web) portal(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	rows, e := s.db.QueryContext(ctx, `SELECT id,source,left(revision,10),state,message,stop,
- coalesce(owner_email,'Unknown creator'),coalesce(stop_requested_by,''),coalesce(to_char(expires_on,'YYYY-MM-DD'),'') FROM previews
+ coalesce(owner_email,'Unknown creator'),coalesce(stop_requested_by,''),coalesce(to_char(expires_on,'YYYY-MM-DD'),''), owner_id=$1 AND enrollment_version IS NOT NULL FROM previews
  WHERE state!='Removed' OR (owner_id=$1 AND message!='')
  ORDER BY state='Removed',created DESC LIMIT 100`, owner)
 	if e != nil {
@@ -226,11 +259,12 @@ func (s web) portal(w http.ResponseWriter, r *http.Request) {
 	defer rows.Close()
 	for rows.Next() {
 		var i item
-		if rows.Scan(&i.ID, &i.Source, &i.Revision, &i.State, &i.Message, &i.Stop, &i.Owner, &i.StoppedBy, &i.Expires) != nil {
+		if rows.Scan(&i.ID, &i.Source, &i.Revision, &i.State, &i.Message, &i.Stop, &i.Owner, &i.StoppedBy, &i.Expires, &i.CanEnroll) != nil {
 			unavailable(w)
 			return
 		}
 		i.Name = (job.Request{ID: i.ID}).Name()
+		i.CanEnroll = i.CanEnroll && s.issue != nil && i.State == "Ready" && !i.Stop
 		if i.State == "Ready" && !i.Stop {
 			i.URL = "https://" + i.Name + "." + job.Zone
 		}
@@ -258,6 +292,9 @@ func (s web) handler() http.Handler {
 	if s.resolve != nil {
 		mux.HandleFunc("POST /resolve", s.portal)
 		if s.deployEnabled {
+			if s.issue != nil {
+				mux.HandleFunc("POST /enroll", s.portal)
+			}
 			mux.HandleFunc("POST /deploy", s.portal)
 			mux.HandleFunc("POST /destroy", s.portal)
 		}
@@ -307,6 +344,13 @@ func main() {
 		}
 		s.resolve = gh.Resolve
 		s.deployEnabled = os.Getenv("DEPLOY_ENABLED") == "true"
+		if s.deployEnabled {
+			vault, err := enrollment.New(os.Getenv("AZURE_CLIENT_ID"))
+			if err != nil {
+				log.Fatal("invalid enrollment vault configuration")
+			}
+			s.issue = enrollment.Signer(vault.Sign).Code
+		}
 		if !s.deployEnabled {
 			go func() {
 				ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)

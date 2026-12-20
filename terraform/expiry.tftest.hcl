@@ -44,3 +44,19 @@ run "explicit_expiry" {
     error_message = "All taggable preview resources must keep both expiry and preview tags."
   }
 }
+
+run "enrollment_public_key" {
+  command = plan
+  override_resource {
+    override_during = plan
+    target          = azurerm_dns_a_record.node
+    values          = { fqdn = "prv-0123456789ab.preview.solution.dev.pvarki.fi." }
+  }
+  variables {
+    EXTERNAL_JWT_PUBKEY_B64 = base64encode("-----BEGIN PUBLIC KEY-----\nfixture\n-----END PUBLIC KEY-----\n")
+  }
+  assert {
+    condition     = strcontains(base64decode(azurerm_linux_virtual_machine.node.user_data), ",EXTERNAL_JWT_PUBKEY_B64=${var.EXTERNAL_JWT_PUBKEY_B64}\n")
+    error_message = "The preview VM must pass the public key to the Zarf deployment."
+  }
+}

@@ -116,3 +116,15 @@ func TestDestroyDoesNotRequestAsset(t *testing.T) {
 		t.Fatal("destroy did not reach job start without GitHub", err)
 	}
 }
+
+func TestEnrollmentRequestBinding(t *testing.T) {
+	q := testRequest()
+	old := q.Hash()
+	if strings.Contains(q.Template().Containers[0].Env[0].Value, "EnrollmentKey") {
+		t.Fatal("changed the legacy request format")
+	}
+	q.EnrollmentKey = "public-key"
+	if q.Hash() == old || !strings.Contains(q.Template().Containers[0].Env[0].Value, "public-key") {
+		t.Fatal("missing public key in immutable request")
+	}
+}
