@@ -12,14 +12,17 @@ import (
 	"time"
 )
 
-type cloud struct{ started []job.Request }
+type cloud struct {
+	started []job.Request
+	pollErr error
+}
 
 func (c *cloud) Start(_ context.Context, q job.Request) (string, error) {
 	c.started = append(c.started, q)
 	return "deploy-abc", nil
 }
 func (c *cloud) Poll(_ context.Context, q job.Request, id string) (string, error) {
-	return "Succeeded", nil
+	return "Succeeded", c.pollErr
 }
 func TestPostgresPreview(t *testing.T) {
 	url := os.Getenv("TEST_DATABASE_URL")
@@ -52,8 +55,8 @@ func TestPostgresPreview(t *testing.T) {
 	target := job.Target{JobID: "/subscriptions/" + job.Order + "/resourceGroups/rg-test/providers/Microsoft.App/jobs/deploy", Image: "arkidevcr-f5eggaemh3b7fva6.azurecr.io/test@" + b.Digest, RunnerID: job.Order}
 	remote := &cloud{}
 	w := worker{workerDB, target, func(context.Context, string) (source.Build, error) { return b, nil }, remote, func(context.Context, string) bool { return true }, func(context.Context) (string, string, error) { return strings.Repeat("a", 32), "public", nil }}
-	for range 2 {
-		if e := store.Submit(ctx, app, "alice", "alice@opendefence.fi", b, time.Date(2030, 1, 19, 23, 30, 0, 0, time.UTC), ""); e != nil {
+	for _, want := range []error{nil, store.ErrAlreadyActive} {
+		if e := store.Submit(ctx, app, "alice", "alice@opendefence.fi", b, time.Date(2030, 1, 19, 23, 30, 0, 0, time.UTC), ""); e != want {
 			t.Fatal(e)
 		}
 	}
@@ -74,6 +77,15 @@ func TestPostgresPreview(t *testing.T) {
 			t.Fatalf("%s expected %s %v", state, expected, e)
 		}
 	}
+	good := id
+	if err := admin.QueryRow("INSERT INTO previews(owner_id,source,revision,digest,state) SELECT 'broken',source,revision,digest,'Removing' FROM previews WHERE id=$1 RETURNING id", good).Scan(&id); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := admin.Exec("UPDATE previews SET due=now()+interval '1 hour' WHERE id=$1", good); err != nil {
+		t.Fatal(err)
+	}
+	check("Blocked")
+	id = good
 	check("Creating")
 	if _, err := app.Exec("INSERT INTO previews(owner_id,source,revision,digest,pet_name) SELECT 'other',source,revision,digest,pet_name FROM previews WHERE id=$1", id); err == nil {
 		t.Fatal("duplicate name accepted")
@@ -99,6 +111,15 @@ func TestPostgresPreview(t *testing.T) {
 	}
 	check("Removing")
 	check("Removing")
+	remote.pollErr = context.DeadlineExceeded
+	check("Removing")
+	remote.pollErr = job.Conflict
+	check("Blocked")
+	// Operator resumes the same operation after verifying the reservation.
+	if _, err := admin.Exec("UPDATE previews SET state='Removing' WHERE id=$1", id); err != nil {
+		t.Fatal(err)
+	}
+	remote.pollErr = nil
 	check("Removed")
 	if len(remote.started) != 2 || !job.ValidPet(pet) || remote.started[0].Host() != pet+".solution.dev.pvarki.fi" || remote.started[1].Host() != remote.started[0].Host() || remote.started[0].Expires != "2030-01-19" || remote.started[1].Expires != "2030-01-19" || remote.started[0].Key() != remote.started[1].Key() || !remote.started[1].RequireChanges || remote.started[1].Target != target {
 		t.Fatal(remote.started)

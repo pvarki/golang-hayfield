@@ -146,6 +146,7 @@ func TestWorkspaceList(t *testing.T) {
 		{nil, []string{"one", "two"}, 400},
 		{nil, []string{strings.Repeat("x", 301)}, 400},
 		{[]string{"7"}, []string{"  Demo\r\n<script>alert(1)</script>  "}, 303},
+		{nil, nil, 200},
 	} {
 		form := url.Values{"source": {"main"}, "sha": {b.SHA}, "digest": {b.Digest}, "days": tc.days, "comment": tc.comment}
 		r = httptest.NewRequest("POST", "/deploy", strings.NewReader(form.Encode()))
@@ -154,7 +155,7 @@ func TestWorkspaceList(t *testing.T) {
 		r.AddCookie(&http.Cookie{Name: session, Value: "bob-session"})
 		w = httptest.NewRecorder()
 		s.handler().ServeHTTP(w, r)
-		if w.Code != tc.want {
+		if w.Code != tc.want || tc.want == 200 && !strings.Contains(w.Body.String(), "existing deployment is unchanged") {
 			t.Fatal(w.Code, w.Body.String())
 		}
 	}
@@ -174,6 +175,17 @@ func TestWorkspaceList(t *testing.T) {
 	var id string
 	if err = db.QueryRow("UPDATE previews SET state='Ready', enrollment_version=$1, pet_name='happy-goat' WHERE owner_id='alice' RETURNING id", version).Scan(&id); err != nil {
 		t.Fatal(err)
+	}
+	for _, body := range []string{"id=bad", "id=" + id + "&id=" + id} {
+		r := httptest.NewRequest("POST", "/destroy", strings.NewReader(body))
+		r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		r.Header.Set("Origin", s.origin)
+		r.AddCookie(&http.Cookie{Name: session, Value: "bob-session"})
+		w := httptest.NewRecorder()
+		s.handler().ServeHTTP(w, r)
+		if w.Code != 400 {
+			t.Fatal(w.Code)
+		}
 	}
 	target := "happy-goat.preview.solution.dev.pvarki.fi"
 	calls := 0
@@ -215,6 +227,24 @@ func TestWorkspaceList(t *testing.T) {
 	enroll(200)
 	if calls != 2 {
 		t.Fatal(calls)
+	}
+	if _, err = db.Exec("INSERT INTO previews(owner_id,source,revision,digest) SELECT 'owner'||i,'main',$1,$2 FROM generate_series(1,100) i", b.SHA, b.Digest); err != nil {
+		t.Fatal(err)
+	}
+	r = httptest.NewRequest("GET", "/", nil)
+	r.AddCookie(&http.Cookie{Name: session, Value: "bob-session"})
+	w = httptest.NewRecorder()
+	s.handler().ServeHTTP(w, r)
+	if !strings.Contains(w.Body.String(), "Destroy happy-goat") {
+		t.Fatal("queued requests hid a running deployment")
+	}
+	if err = db.Close(); err != nil {
+		t.Fatal(err)
+	}
+	w = httptest.NewRecorder()
+	s.handler().ServeHTTP(w, r)
+	if w.Code != 503 {
+		t.Fatal(w.Code)
 	}
 }
 

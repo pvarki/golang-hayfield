@@ -217,6 +217,9 @@ the claim. If no claim arrives, inspect ARM execution history and logs
 against the immutable operations row. Never delete a reservation to retry.
 A rejected or ambiguous start without an execution name requires operator
 reconciliation. Stop during create waits for a verified terminal result.
+A missing operation or a mismatch between the saved request and Azure
+puts that deployment in `Blocked`. Check the operation, reservation and
+execution before resuming it. Transient errors retry automatically.
 Destroy uses the saved runner, job and workspace without resolving GitHub.
 Keep old digests available. Reconcile failed removal against state and Azure
 resources. A previously successful deployment requires a nonempty destroy

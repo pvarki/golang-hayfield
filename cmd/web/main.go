@@ -146,7 +146,14 @@ func (s web) portal(w http.ResponseWriter, r *http.Request) {
 	c, e := r.Cookie(session)
 	var owner string
 	v := view{DeployEnabled: s.deployEnabled}
-	if e != nil || s.db.QueryRowContext(ctx, "SELECT subject,email FROM sessions WHERE token=$1 AND expires>now()", key(c.Value)).Scan(&owner, &v.Email) != nil {
+	if e == nil {
+		e = s.db.QueryRowContext(ctx, "SELECT subject,email FROM sessions WHERE token=$1 AND expires>now()", key(c.Value)).Scan(&owner, &v.Email)
+		if e != nil && e != sql.ErrNoRows {
+			unavailable(w)
+			return
+		}
+	}
+	if e != nil {
 		if r.Method == "POST" {
 			denied(w)
 			return
@@ -166,10 +173,17 @@ func (s web) portal(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 			cookie(w, session, "", -1)
-		case "/enroll":
-			if len(r.PostForm) != 1 || len(r.PostForm["id"]) != 1 {
+		case "/enroll", "/destroy":
+			if len(r.PostForm) != 1 || len(r.PostForm["id"]) != 1 || !job.ValidID(r.PostForm.Get("id")) {
 				http.Error(w, "Invalid submission", 400)
 				return
+			}
+			if r.URL.Path == "/destroy" {
+				if e = store.Stop(ctx, s.db, v.Email, r.PostForm.Get("id")); e != nil {
+					unavailable(w)
+					return
+				}
+				break
 			}
 			var id, version, pet, zone string
 			err := s.db.QueryRowContext(ctx, `SELECT id,enrollment_version,coalesce(pet_name,''),coalesce(dns_zone,'') FROM previews WHERE id::text=$1 AND owner_id=$2 AND state='Ready' AND NOT stop AND enrollment_version IS NOT NULL`, r.PostForm.Get("id"), owner).Scan(&id, &version, &pet, &zone)
@@ -196,11 +210,6 @@ func (s web) portal(w http.ResponseWriter, r *http.Request) {
 				log.Print("render failed")
 			}
 			return
-		case "/destroy":
-			if e = store.Stop(ctx, s.db, v.Email, r.PostForm.Get("id")); e != nil {
-				unavailable(w)
-				return
-			}
 		case "/resolve", "/deploy":
 			for field, values := range r.PostForm {
 				option := r.URL.Path == "/deploy" && (field == "days" || field == "comment")
@@ -231,7 +240,9 @@ func (s web) portal(w http.ResponseWriter, r *http.Request) {
 				v.Error = source.Changed.Error()
 				v.Build = &b
 			default:
-				if e = store.Submit(ctx, s.db, owner, v.Email, b, expires, v.Comment); e != nil {
+				if e = store.Submit(ctx, s.db, owner, v.Email, b, expires, v.Comment); e == store.ErrAlreadyActive {
+					v.Error = "You already have a deployment for this source. Your existing deployment is unchanged."
+				} else if e != nil {
 					unavailable(w)
 					return
 				}
@@ -260,7 +271,7 @@ func (s web) portal(w http.ResponseWriter, r *http.Request) {
 	rows, e := s.db.QueryContext(ctx, `SELECT id,source,left(revision,10),state,message,stop,
  coalesce(owner_email,'Unknown creator'),coalesce(stop_requested_by,''),coalesce(to_char(expires_on,'YYYY-MM-DD'),''), owner_id=$1 AND enrollment_version IS NOT NULL, coalesce(pet_name,''),coalesce(dns_zone,''),comment FROM previews
  WHERE state!='Removed' OR (owner_id=$1 AND message!='')
- ORDER BY state='Removed',created DESC LIMIT 100`, owner)
+ ORDER BY state='Removed',state='Queued',created DESC LIMIT 100`, owner)
 	if e != nil {
 		unavailable(w)
 		return
