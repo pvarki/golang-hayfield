@@ -33,11 +33,19 @@ func TestLoginAndOrigin(t *testing.T) {
 	r := httptest.NewRequest("GET", "/", nil)
 	w := httptest.NewRecorder()
 	s.handler().ServeHTTP(w, r)
-	if !strings.Contains(w.Body.String(), "Sign in with Google") {
+	if !strings.Contains(w.Body.String(), "Sign in with Google") || !strings.Contains(w.Body.String(), "Hayfield") || !strings.Contains(w.Body.String(), `href="/hayfield.css"`) {
 		t.Fatal(w.Body.String())
 	}
 	if got := w.Header().Get("Referrer-Policy"); got != "same-origin" {
 		t.Fatalf("portal Referrer-Policy = %q", got)
+	}
+	if !strings.Contains(w.Header().Get("Content-Security-Policy"), "style-src 'self'") {
+		t.Fatal("portal must allow its own stylesheet")
+	}
+	w = httptest.NewRecorder()
+	s.handler().ServeHTTP(w, httptest.NewRequest("GET", "/hayfield.css", nil))
+	if w.Code != 200 || !strings.HasPrefix(w.Header().Get("Content-Type"), "text/css") || !strings.Contains(w.Body.String(), "color-scheme: dark") {
+		t.Fatal("dark stylesheet unavailable")
 	}
 	for _, origin := range []string{"", "null", "https://wrong.test", s.origin} {
 		r = httptest.NewRequest("POST", "/logout", nil)
@@ -156,6 +164,17 @@ func TestWorkspaceList(t *testing.T) {
 	b := source.Build{Source: "main", SHA: strings.Repeat("a", 40), Version: "2026.12.6", Digest: "sha256:" + strings.Repeat("b", 64), RunID: 1, AssetID: 2}
 	s.origin = "https://order.dev.pvarki.fi"
 	s.resolve = func(context.Context, string) (source.Build, error) { return b, nil }
+	r = httptest.NewRequest("POST", "/deploy", strings.NewReader("source=main&sha=stale&days=7"))
+	r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	r.Header.Set("Origin", s.origin)
+	r.AddCookie(&http.Cookie{Name: session, Value: "bob-session"})
+	w = httptest.NewRecorder()
+	s.handler().ServeHTTP(w, r)
+	body = w.Body.String()
+	if !strings.Contains(body, source.Changed.Error()) || !strings.Contains(body, `id="main" checked`) ||
+		!strings.Contains(body, `value="7"`) || strings.Contains(body, `value="1" checked`) || strings.Contains(body, "Deploy PR") {
+		t.Fatal("stale main must keep the selection and options for review", body)
+	}
 	for _, tc := range []struct {
 		days, comment []string
 		want          int
@@ -290,11 +309,17 @@ func TestExpiryDate(t *testing.T) {
 
 func TestPRCommentOnRevisionChange(t *testing.T) {
 	var body strings.Builder
-	v := view{Email: "bob@opendefence.fi", DeployEnabled: true, Build: &source.Build{TIP: true}, Comment: "Test PR\nSecond line"}
+	pr := "https://github.com/" + source.Repo + "/pull/176"
+	v := view{Email: "bob@opendefence.fi", DeployEnabled: true, Input: pr, Build: &source.Build{Source: pr, TIP: true}, Comment: "Test PR\nSecond line"}
 	if err := page.Execute(&body, v); err != nil {
 		t.Fatal(err)
 	}
 	if !strings.Contains(body.String(), `<textarea name="comment" rows="3"`) || !strings.Contains(body.String(), v.Comment+"</textarea>") {
 		t.Fatal("missing PR comment")
+	}
+	for _, want := range []string{`id="pr" checked`, `href="` + pr + `"`, "PR #176", "Deploy PR", `name="le_staging" value="1" checked`} {
+		if !strings.Contains(body.String(), want) {
+			t.Errorf("missing %q", want)
+		}
 	}
 }

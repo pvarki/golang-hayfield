@@ -32,6 +32,11 @@ supports shared previews. Check the creator and preview name before confirming
 removal. All signed-in members can remove any active preview. The portal
 records the email of the first person who requested removal.
 
+The Go binary embeds the dark theme and page template from `cmd/web`.
+The portal uses native HTML controls. It needs no frontend build.
+The optional `expiry.js` script shows the expiry date as you edit **Days**.
+The server always calculates the date on submission.
+
 The main lifecycle test on 2026-12-19 used v2026.12.6 and verified HTTPS
 health for TAK, MTX, Matrix, Mumble and CryptPad. ACA executions
 `job-limsakone-runner-dev-v9500of` and `job-limsakone-runner-dev-ty5fli1`
