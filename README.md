@@ -176,11 +176,12 @@ record the original design and island constraints. Use the settings above for th
 
 1. Review the [pinned infrastructure source](https://github.com/pvarki/terraform-k8s-deployment/pull/48).
    Keep the pinned commit available when merging.
-2. Review the [platform publisher](https://github.com/pvarki/opendefence-platform/pull/176)
-   before merging it to platform main. Exercise a fresh, same-repository PR
-   through publication, resolution, deployment and destruction.
-3. Follow the [static infrastructure handoff](https://github.com/pvarki/terraform-static-infra/pull/62)
-   after the lifecycle and recovery checks. Merging the inventory does not import resources.
+2. [TIP deployments](https://github.com/pvarki/golang-limsakone/pull/5) build open
+   platform PRs on the VM. They do not require the proposed
+   [platform publisher](https://github.com/pvarki/opendefence-platform/pull/176).
+   Main still uses a signed release.
+3. See the [Dev inventory](https://github.com/pvarki/terraform-static-infra/pull/62)
+   for the imported resources and verify the Terraform plan before rollout.
 
 The [legacy migration](https://github.com/c5bravo/typescript-limsakone-server/pull/93)
 has a separate merge order for Miniwerk, the server and the platform job.
