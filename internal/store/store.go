@@ -4,7 +4,10 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"github.com/dustinkirkland/golang-petname"
+	"github.com/jackc/pgx/v5/pgconn"
 	_ "github.com/jackc/pgx/v5/stdlib"
+	"github.com/pvarki/golang-limsakone/internal/job"
 	"github.com/pvarki/golang-limsakone/internal/source"
 	"os"
 	"time"
@@ -26,8 +29,21 @@ func Submit(ctx context.Context, db *sql.DB, owner, email string, b source.Build
 	if expires.IsZero() || email == "" || !b.Valid() {
 		return errors.New("invalid build")
 	}
-	_, e := db.ExecContext(ctx, "INSERT INTO previews(owner_id,owner_email,source,revision,digest,expires_on) VALUES($1,$2,$3,$4,$5,$6) ON CONFLICT DO NOTHING", owner, email, b.Source, b.SHA, b.Digest, expires.UTC())
-	return e
+	for range 32 {
+		name := petname.Generate(2, "-")
+		if !job.ValidPet(name) {
+			continue
+		}
+		_, err := db.ExecContext(ctx, `INSERT INTO previews(owner_id,owner_email,source,revision,digest,expires_on,pet_name)
+ VALUES($1,$2,$3,$4,$5,$6,$7)
+ ON CONFLICT (owner_id,source) WHERE state <> 'Removed' DO NOTHING`, owner, email, b.Source, b.SHA, b.Digest, expires.UTC(), name)
+		var conflict *pgconn.PgError
+		if errors.As(err, &conflict) && conflict.Code == "23505" && conflict.ConstraintName == "previews_pet_name_key" {
+			continue
+		}
+		return err
+	}
+	return errors.New("unable to reserve preview name")
 }
 func Stop(ctx context.Context, db *sql.DB, actor, id string) error {
 	_, e := db.ExecContext(ctx, "SELECT request_stop($1,$2)", actor, id)
