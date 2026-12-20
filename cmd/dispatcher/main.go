@@ -99,7 +99,7 @@ func (w worker) step(ctx context.Context) error {
 		if !b.Valid() || b.Source != input || b.SHA != sha || b.Digest != digest {
 			return save("Removed", source.Changed.Error(), 0)
 		}
-		// Serialize admission across replicas, including queued duplicates from different owners.
+		// Serialize quota checks across dispatcher replicas.
 		if _, e = tx.ExecContext(ctx, "SELECT pg_advisory_xact_lock(722119)"); e != nil {
 			return e
 		}

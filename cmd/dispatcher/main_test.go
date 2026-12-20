@@ -106,6 +106,7 @@ func TestPostgresPreview(t *testing.T) {
 	if e := store.Stop(ctx, app, "bob@opendefence.fi", id); e != nil {
 		t.Fatal(e)
 	}
+	saved := w
 	w.target = job.Target{}
 	w.resolve = nil
 	if e := store.Stop(ctx, app, "alice@opendefence.fi", id); e != nil {
@@ -129,5 +130,42 @@ func TestPostgresPreview(t *testing.T) {
 	check("Removed")
 	if len(remote.started) != 2 || !remote.started[0].LEStaging || !remote.started[1].LEStaging || !job.ValidPet(pet) || remote.started[0].Host() != pet+".solution.dev.pvarki.fi" || remote.started[1].Host() != remote.started[0].Host() || remote.started[0].Expires != "2030-01-19" || remote.started[1].Expires != "2030-01-19" || remote.started[0].Key() != remote.started[1].Key() || !remote.started[1].RequireChanges || remote.started[1].Target != target {
 		t.Fatal(remote.started)
+	}
+
+	// Submit the same PR head three times. The third submission exceeds the owner quota.
+	w = saved
+	b = source.Build{Source: "https://github.com/" + source.Repo + "/pull/174", SHA: b.SHA, Version: "0.0.0-pr.174." + b.SHA, Digest: b.Digest, TIP: true}
+	remote.started = nil
+	w.allocate = func(context.Context) (string, string, error) { return strings.ReplaceAll(id, "-", ""), "public", nil }
+	for i := range 3 {
+		if err := store.Submit(ctx, app, "alice", "alice@opendefence.fi", b, time.Now().AddDate(0, 0, 1), "", true); err != nil {
+			t.Fatal(err)
+		}
+		if err := app.QueryRow("SELECT id FROM previews WHERE owner_id='alice' AND state='Queued'").Scan(&id); err != nil {
+			t.Fatal(err)
+		}
+		if i == 2 {
+			check("Removed")
+			break
+		}
+		check("Creating")
+		check("Creating")
+		check("Starting")
+		check("Ready")
+	}
+	first, other := remote.started[0], remote.started[1]
+	if first.Host() == other.Host() || first.Key() == other.Key() || first.Build != other.Build {
+		t.Fatal("PR previews must have independent hosts and state for the same build")
+	}
+	id = first.ID
+	if err := store.Stop(ctx, app, "alice@opendefence.fi", id); err != nil {
+		t.Fatal(err)
+	}
+	check("Removing")
+	check("Removing")
+	check("Removed")
+	var state string
+	if err := app.QueryRow("SELECT state FROM previews WHERE id=$1", other.ID).Scan(&state); err != nil || state != "Ready" {
+		t.Fatal(state, err)
 	}
 }

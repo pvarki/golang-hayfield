@@ -240,10 +240,10 @@ repository, runner digest, DNS, workspace, state route,
 status and stop intent. Store each create or destroy operation separately with
 its immutable dispatch, run ID and result. Keep secrets out of both tables.
 
-- Use separate active keys per owner for `main` and each `repo-id/pr-number`.
-  Enforce uniqueness in PostgreSQL. Main and PR previews can coexist.
-  Repeated clicks return the existing preview. To deploy a newer commit,
-  destroy the existing preview first. No in-place update in the first version.
+- Allow one active `main` preview per owner. Enforce this rule in PostgreSQL.
+  Give each PR deployment a separate workspace and host name.
+  An owner can deploy the same PR commit more than once.
+  Count each deployment against both preview limits.
 - Show Queued, Deploying, Starting, Ready, Removing, Removed or Needs attention.
   Check service readiness before offering Open. Preserve failed creates for
   cleanup. Reconcile ambiguous submissions through the ledger without reposting.
