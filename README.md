@@ -27,7 +27,7 @@ Each submission creates a separate preview, even for the same commit on
 `main` or a PR. Hayfield does not cap the number of previews. Use comments
 to identify parallel tests.
 
-Use **Destroy** when finished. [ORDER-Dev](https://order.dev.pvarki.fi)
+Use **Destroy** when finished. [ORDER-Dev](https://hayfield.dev.pvarki.fi)
 supports shared previews. Check the creator and preview name before confirming
 removal. All signed-in members can remove any active preview. The portal
 records the email of the first person who requested removal.
@@ -95,10 +95,10 @@ runner grant for older deployments.
 
 ## Setup
 
-1. Bind `order.dev.pvarki.fi` to the web app with HTTPS in the ORDER-Dev
+1. Bind `hayfield.dev.pvarki.fi` to the web app with HTTPS in the ORDER-Dev
    `dev.pvarki.fi` zone. Set the Google OAuth audience to Internal and create
    a Web application with redirect URI
-   `https://order.dev.pvarki.fi/oidc/callback`. Use scopes `openid email`.
+   `https://hayfield.dev.pvarki.fi/oidc/callback`. Use scopes `openid email`.
    Set `GOOGLE_CLIENT_ID` and reference the Key Vault secret
    `limsakone-google-client-secret` via ACA as `GOOGLE_CLIENT_SECRET`.
    In ORDER-Dev, open `FDF-PVARKI-ORDER-Dev-common` → `kv-limsakone-dev`
@@ -106,7 +106,9 @@ runner grant for older deployments.
    Grant the web identity Key Vault Secrets User on this secret only.
    Use the versionless reference
    `https://kv-limsakone-dev.vault.azure.net/secrets/limsakone-google-client-secret`.
-   The default `PUBLIC_ORIGIN` is `https://order.dev.pvarki.fi`.
+   The default `PUBLIC_ORIGIN` is `https://hayfield.dev.pvarki.fi`.
+   Keep the HTTPS binding for `order.dev.pvarki.fi`. It redirects browser
+   visits to Hayfield. Sign in again on the new host.
    Use separate OAuth clients for other origins. The server verifies the
    signed Workspace domain, nonce, issuer and audience and uses the Google
    subject to identify the owner. All signed-in Workspace users can see each

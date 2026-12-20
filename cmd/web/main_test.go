@@ -28,8 +28,29 @@ func TestWorkspace(t *testing.T) {
 		t.Fatal("unverified account")
 	}
 }
+func TestDevRedirect(t *testing.T) {
+	h := (web{origin: devOrigin}).handler()
+	for _, tc := range []struct {
+		method, target string
+		status         int
+	}{
+		{"GET", "https://order.dev.pvarki.fi/", 302},
+		{"HEAD", "https://ORDER.dev.pvarki.fi:443/login", 302},
+		{"GET", "https://order.dev.pvarki.fi/oidc/callback?code=private", 302},
+		{"GET", "https://order.dev.pvarki.fi/healthz", 204},
+		{"POST", "https://order.dev.pvarki.fi/logout", 403},
+		{"GET", devOrigin + "/", 200},
+	} {
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, httptest.NewRequest(tc.method, tc.target, nil))
+		if w.Code != tc.status || (tc.status == 302 && w.Header().Get("Location") != devOrigin+"/") {
+			t.Errorf("%s %s: got %d %q", tc.method, tc.target, w.Code, w.Header().Get("Location"))
+		}
+	}
+}
+
 func TestLoginAndOrigin(t *testing.T) {
-	s := web{origin: "https://order.dev.pvarki.fi"}
+	s := web{origin: "https://hayfield.dev.pvarki.fi"}
 	r := httptest.NewRequest("GET", "/", nil)
 	w := httptest.NewRecorder()
 	s.handler().ServeHTTP(w, r)
@@ -65,7 +86,7 @@ func TestLoginAndOrigin(t *testing.T) {
 }
 
 func TestLoginOnly(t *testing.T) {
-	s := web{origin: "https://order.dev.pvarki.fi"}
+	s := web{origin: "https://hayfield.dev.pvarki.fi"}
 	for _, path := range []string{"/deploy", "/resolve", "/destroy"} {
 		r := httptest.NewRequest("POST", path, nil)
 		r.Header.Set("Origin", s.origin)
@@ -83,7 +104,7 @@ func TestLoginOnly(t *testing.T) {
 
 func TestReadOnlyResolution(t *testing.T) {
 	b := source.Build{SHA: strings.Repeat("a", 40), Version: "2026.12.6"}
-	s := web{origin: "https://order.dev.pvarki.fi", resolve: func(context.Context, string) (source.Build, error) { return b, nil }}
+	s := web{origin: "https://hayfield.dev.pvarki.fi", resolve: func(context.Context, string) (source.Build, error) { return b, nil }}
 	for _, enabled := range []bool{false, true} {
 		s.deployEnabled = enabled
 		for _, path := range []string{"/deploy", "/destroy", "/resolve"} {
@@ -162,7 +183,7 @@ func TestWorkspaceList(t *testing.T) {
 	}
 
 	b := source.Build{Source: "main", SHA: strings.Repeat("a", 40), Version: "2026.12.6", Digest: "sha256:" + strings.Repeat("b", 64), RunID: 1, AssetID: 2}
-	s.origin = "https://order.dev.pvarki.fi"
+	s.origin = "https://hayfield.dev.pvarki.fi"
 	s.resolve = func(context.Context, string) (source.Build, error) { return b, nil }
 	r = httptest.NewRequest("POST", "/deploy", strings.NewReader("source=main&sha=stale&days=7"))
 	r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
@@ -240,7 +261,7 @@ func TestWorkspaceList(t *testing.T) {
 	calls := 0
 	s.issue = func(_ context.Context, got, v, issuer string, staging bool) (string, error) {
 		calls++
-		if staging || got != target || v != version || issuer != "order.dev.pvarki.fi" {
+		if staging || got != target || v != version || issuer != "hayfield.dev.pvarki.fi" {
 			t.Fatal("wrong enrollment target")
 		}
 		return "ABC123XYZ789", nil

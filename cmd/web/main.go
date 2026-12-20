@@ -26,6 +26,7 @@ import (
 )
 
 const domain = "opendefence.fi"
+const devOrigin = "https://hayfield.dev.pvarki.fi"
 const session = "__Host-preview"
 const attempt = "__Host-login"
 
@@ -347,6 +348,15 @@ func (s web) handler() http.Handler {
 		w.Header().Set("Cache-Control", "no-store")
 		w.Header().Set("Referrer-Policy", "no-referrer")
 		w.Header().Set("Content-Security-Policy", "default-src 'none'; script-src 'self'; style-src 'self'; frame-ancestors 'none'; form-action 'self'; base-uri 'none'")
+		// Start sign-in on the host that owns the callback cookie. Never forward codes or POST bodies.
+		if s.origin == devOrigin && strings.EqualFold(strings.TrimSuffix(r.Host, ":443"), "order.dev.pvarki.fi") && r.URL.Path != "/healthz" {
+			if r.Method == "GET" || r.Method == "HEAD" {
+				http.Redirect(w, r, devOrigin+"/", http.StatusFound)
+			} else {
+				http.Error(w, "Invalid origin", http.StatusForbidden)
+			}
+			return
+		}
 		if r.Method == "POST" && r.Header.Get("Origin") != s.origin {
 			http.Error(w, "Invalid origin", 403)
 			return
@@ -360,7 +370,7 @@ func (s web) handler() http.Handler {
 func main() {
 	origin := os.Getenv("PUBLIC_ORIGIN")
 	if origin == "" {
-		origin = "https://order.dev.pvarki.fi"
+		origin = devOrigin
 	}
 	u, e := url.Parse(origin)
 	if e != nil || u.Host == "" || origin != "https://"+u.Host {

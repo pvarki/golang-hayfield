@@ -89,7 +89,7 @@ func TestEnrollment(t *testing.T) {
 				Exp, Iat   int64
 				Admin      bool `json:"anon_admin_session"`
 			}
-			if string(header) != `{"alg":"RS256","typ":"JWT"}` || json.Unmarshal(payload, &c) != nil || !c.Admin || c.Iss != "order.dev.pvarki.fi" || c.Exp-c.Iat != 300 || uuid.Validate(c.Nonce) != nil {
+			if string(header) != `{"alg":"RS256","typ":"JWT"}` || json.Unmarshal(payload, &c) != nil || !c.Admin || c.Iss != "hayfield.dev.pvarki.fi" || c.Exp-c.Iat != 300 || uuid.Validate(c.Nonce) != nil {
 				t.Fatal("bad claims")
 			}
 			body = `{"jwt":"local-token"}`
@@ -103,7 +103,7 @@ func TestEnrollment(t *testing.T) {
 		}
 		return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(body))}, nil
 	})
-	if code, err := sign.Code(t.Context(), "happy-goat."+job.Zone, version, "order.dev.pvarki.fi", false); err != nil || code != "ABC123XYZ789" || calls != 2 {
+	if code, err := sign.Code(t.Context(), "happy-goat."+job.Zone, version, "hayfield.dev.pvarki.fi", false); err != nil || code != "ABC123XYZ789" || calls != 2 {
 		t.Fatal("exchange failed", err)
 	}
 	http.DefaultTransport = roundTrip(func(r *http.Request) (*http.Response, error) {
@@ -112,7 +112,7 @@ func TestEnrollment(t *testing.T) {
 		}
 		return &http.Response{StatusCode: 307, Header: http.Header{"Location": {"https://example.invalid/"}}, Body: http.NoBody}, nil
 	})
-	if _, err := sign.Code(t.Context(), "happy-goat."+job.Zone, version, "order.dev.pvarki.fi", false); err == nil {
+	if _, err := sign.Code(t.Context(), "happy-goat."+job.Zone, version, "hayfield.dev.pvarki.fi", false); err == nil {
 		t.Fatal("accepted redirect")
 	}
 }
