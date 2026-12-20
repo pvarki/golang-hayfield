@@ -14,8 +14,8 @@ Browsers and devices do not trust staging certificates by default.
 
 For an upgrade, apply `db/008.sql` and `db/009.sql` in order. Update the runner and dispatcher
 before the web app. Existing previews keep production certificates.
-Apply `db/010.sql` after the old web replicas stop. The new web app works
-with both indexes. The old web app requires the original index.
+Apply `db/010.sql` after the old web and dispatcher replicas stop.
+The old web app requires the original index.
 
 The workspace list shows the Azure Terraform job start time in UTC.
 A successful job end marks the VM provisioning time. If Azure omits the
@@ -23,9 +23,9 @@ end time, the dispatcher records when it detects success. Refresh the list
 to see an error after 25 minutes of waiting for services. Health checks
 continue. Older previews can lack timestamps.
 
-You can deploy the same PR commit twice to run tests in parallel.
-Each submission creates a separate preview. Use comments to identify the tests.
-The limit is two active previews per owner. Only one can use `main`.
+Each submission creates a separate preview, even for the same commit on
+`main` or a PR. Limsakone does not cap the number of previews. Use comments
+to identify parallel tests.
 
 Use **Destroy** when finished. [ORDER-Dev](https://order.dev.pvarki.fi)
 supports shared previews. Check the creator and preview name before confirming
@@ -104,7 +104,7 @@ runner grant for older deployments.
    The default `PUBLIC_ORIGIN` is `https://order.dev.pvarki.fi`.
    Use separate OAuth clients for other origins. The server verifies the
    signed Workspace domain, nonce, issuer and audience and uses the Google
-   subject for per-user limits. All signed-in Workspace users can see each
+   subject to identify the owner. All signed-in Workspace users can see each
    active preview and request its removal when actions are enabled. The
    portal records the creator and first requester by verified email. Keep secrets out of Git, logs and Terraform inputs.
 2. Run `psql "$SETUP_URL" -v ON_ERROR_STOP=1 -f db/001.sql -f db/002.sql -f db/003.sql -f db/004.sql -f db/005.sql -f db/006.sql -f db/007.sql -f db/008.sql -f db/009.sql -f db/010.sql` once as the
@@ -134,7 +134,7 @@ runner grant for older deployments.
    `RUNNER_IMAGE` to the approved digest in
    `arkidevcr-f5eggaemh3b7fva6.azurecr.io`. Set `DISPATCH_ENABLED=true`
    only after checking permissions and capacity. Set web `AZURE_CLIENT_ID` to its own managed
-   identity client ID. One owner is limited to two active previews, ten globally.
+   identity client ID.
 
 ## Server comments
 

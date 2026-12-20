@@ -57,10 +57,8 @@ func TestPostgresPreview(t *testing.T) {
 	target := job.Target{JobID: "/subscriptions/" + job.Order + "/resourceGroups/rg-test/providers/Microsoft.App/jobs/deploy", Image: "arkidevcr-f5eggaemh3b7fva6.azurecr.io/test@" + b.Digest, RunnerID: job.Order}
 	remote := &cloud{}
 	w := worker{workerDB, target, func(context.Context, string) (source.Build, error) { return b, nil }, remote, func(_ context.Context, _ string, staging bool) bool { return staging }, func(context.Context) (string, string, error) { return strings.Repeat("a", 32), "public", nil }}
-	for _, want := range []error{nil, store.ErrAlreadyActive} {
-		if e := store.Submit(ctx, app, "alice", "alice@opendefence.fi", b, time.Date(2030, 1, 19, 23, 30, 0, 0, time.UTC), "", true); e != want {
-			t.Fatal(e)
-		}
+	if e := store.Submit(ctx, app, "alice", "alice@opendefence.fi", b, time.Date(2030, 1, 19, 23, 30, 0, 0, time.UTC), "", true); e != nil {
+		t.Fatal(e)
 	}
 	var id, pet string
 	if e := app.QueryRow("SELECT id,pet_name FROM previews WHERE state!='Removed'").Scan(&id, &pet); e != nil {
@@ -132,21 +130,17 @@ func TestPostgresPreview(t *testing.T) {
 		t.Fatal(remote.started)
 	}
 
-	// Submit the same PR head three times. The third submission exceeds the owner quota.
+	// Exceed both former quotas with the same owner and PR head.
 	w = saved
 	b = source.Build{Source: "https://github.com/" + source.Repo + "/pull/174", SHA: b.SHA, Version: "0.0.0-pr.174." + b.SHA, Digest: b.Digest, TIP: true}
 	remote.started = nil
 	w.allocate = func(context.Context) (string, string, error) { return strings.ReplaceAll(id, "-", ""), "public", nil }
-	for i := range 3 {
+	for range 11 {
 		if err := store.Submit(ctx, app, "alice", "alice@opendefence.fi", b, time.Now().AddDate(0, 0, 1), "", true); err != nil {
 			t.Fatal(err)
 		}
 		if err := app.QueryRow("SELECT id FROM previews WHERE owner_id='alice' AND state='Queued'").Scan(&id); err != nil {
 			t.Fatal(err)
-		}
-		if i == 2 {
-			check("Removed")
-			break
 		}
 		check("Creating")
 		check("Creating")

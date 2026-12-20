@@ -64,11 +64,11 @@ func (w worker) step(ctx context.Context) error {
 		return e
 	}
 	defer tx.Rollback()
-	var id, owner, input, sha, digest, state, expires, pet, zone string
+	var id, input, sha, digest, state, expires, pet, zone string
 	var stop, deployed, staging bool
-	e = tx.QueryRowContext(ctx, `SELECT id,owner_id,source,revision,digest,state,stop,deployed,coalesce(to_char(expires_on,'YYYY-MM-DD'),''),coalesce(pet_name,''),coalesce(dns_zone,''),le_staging FROM previews
+	e = tx.QueryRowContext(ctx, `SELECT id,source,revision,digest,state,stop,deployed,coalesce(to_char(expires_on,'YYYY-MM-DD'),''),coalesce(pet_name,''),coalesce(dns_zone,''),le_staging FROM previews
  WHERE due<=now() AND (state IN ('Queued','Creating','Starting','Removing') OR (stop AND state IN ('Ready','Failed')))
- ORDER BY due,created LIMIT 1 FOR UPDATE SKIP LOCKED`).Scan(&id, &owner, &input, &sha, &digest, &state, &stop, &deployed, &expires, &pet, &zone, &staging)
+ ORDER BY due,created LIMIT 1 FOR UPDATE SKIP LOCKED`).Scan(&id, &input, &sha, &digest, &state, &stop, &deployed, &expires, &pet, &zone, &staging)
 	if e != nil {
 		return e
 	}
@@ -98,18 +98,6 @@ func (w worker) step(ctx context.Context) error {
 		}
 		if !b.Valid() || b.Source != input || b.SHA != sha || b.Digest != digest {
 			return save("Removed", source.Changed.Error(), 0)
-		}
-		// Serialize quota checks across dispatcher replicas.
-		if _, e = tx.ExecContext(ctx, "SELECT pg_advisory_xact_lock(722119)"); e != nil {
-			return e
-		}
-		var total, mine int
-		e = tx.QueryRowContext(ctx, "SELECT count(*),count(*) FILTER(WHERE owner_id=$1) FROM previews WHERE state NOT IN ('Removed','Queued')", owner).Scan(&total, &mine)
-		if e != nil {
-			return e
-		}
-		if total >= 10 || mine >= 2 {
-			return save("Removed", "Preview limit reached. Remove an existing preview first.", 0)
 		}
 		version, public, err := w.allocate(ctx)
 		if err != nil || public == "" || version == "" {

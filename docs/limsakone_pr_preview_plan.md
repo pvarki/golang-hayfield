@@ -32,10 +32,9 @@ build and require a new click. A later push never changes a running instance.
 
 No cart, product choice, manager approval, scheduling, expiration
 worker, reminder emails or automatic teardown on PR close. Creation starts
-immediately. A closed PR remains destroyable. Use a simple active-instance cap
-per user and a global cap to bound concurrent spend. Show owners and active
-resources to the operations team so abandoned instances can be removed manually.
-The cap does not bound lifetime costs. Keep authentication expiry, worker
+immediately. A closed PR remains destroyable. Show owners and active
+resources to the operations team. Remove abandoned instances manually.
+Keep authentication expiry, worker
 leases and provider timeouts for correctness.
 
 ## Three Go programs, three managed identities
@@ -73,8 +72,8 @@ the dispatcher can write trusted deployment records, results and leases.
 1. The web app authenticates the requester and records a create or destroy intent.
    A create carries a source and expected SHA. A destroy references an existing
    preview ID. Derive the actor from the session. Reject extra request fields.
-2. The dispatcher claims the intent under a database lease. Recheck the preview ID,
-   limits and stop intent. For creates, resolve GitHub and verify the artifact
+2. The dispatcher claims the intent under a database lease. Recheck the preview ID
+   and stop intent. For creates, resolve GitHub and verify the artifact
    again. Build the complete execution template from trusted configuration.
    For destroys, use the saved deployment record without consulting GitHub.
 3. Persist the immutable operation before starting the job. The dispatcher
@@ -126,7 +125,7 @@ email suffix matches. Use the canonical Google issuer and subject as owner
 identity. Email is display information. Use secure HttpOnly SameSite cookies,
 CSRF protection on mutations and server-side authorization on every read
 and write. All qualifying members can deploy. All qualifying members can see and remove
-any active preview. Preserve the creator for quota accounting and record the
+any active preview. Preserve the creator. Record the
 verified email of the first member requesting removal.
 
 Google authenticates the preview portal. GitHub access uses a separate
@@ -240,10 +239,8 @@ repository, runner digest, DNS, workspace, state route,
 status and stop intent. Store each create or destroy operation separately with
 its immutable dispatch, run ID and result. Keep secrets out of both tables.
 
-- Allow one active `main` preview per owner. Enforce this rule in PostgreSQL.
-  Give each PR deployment a separate workspace and host name.
-  An owner can deploy the same PR commit more than once.
-  Count each deployment against both preview limits.
+- Give each deployment a separate workspace and host name.
+  Allow repeated deployments of the same commit on `main` or a PR.
 - Show Queued, Deploying, Starting, Ready, Removing, Removed or Needs attention.
   Check service readiness before offering Open. Preserve failed creates for
   cleanup. Reconcile ambiguous submissions through the ledger without reposting.
