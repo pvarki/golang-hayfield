@@ -165,7 +165,6 @@ func TestWorkspaceList(t *testing.T) {
 		{nil, []string{"one", "two"}, 400},
 		{nil, []string{strings.Repeat("x", 301)}, 400},
 		{[]string{"7"}, []string{"  Demo\r\n<script>alert(1)</script>  "}, 303},
-		{nil, nil, 200},
 	} {
 		form := url.Values{"source": {"main"}, "sha": {b.SHA}, "digest": {b.Digest}, "le_staging": {"1"}, "days": tc.days, "comment": tc.comment}
 		r = httptest.NewRequest("POST", "/deploy", strings.NewReader(form.Encode()))
@@ -174,7 +173,7 @@ func TestWorkspaceList(t *testing.T) {
 		r.AddCookie(&http.Cookie{Name: session, Value: "bob-session"})
 		w = httptest.NewRecorder()
 		s.handler().ServeHTTP(w, r)
-		if w.Code != tc.want || tc.want == 200 && !strings.Contains(w.Body.String(), "existing deployment is unchanged") {
+		if w.Code != tc.want {
 			t.Fatal(w.Code, w.Body.String())
 		}
 	}
@@ -191,9 +190,6 @@ func TestWorkspaceList(t *testing.T) {
 		t.Fatal(days, err)
 	}
 	// An unchecked box is absent from the submitted form.
-	if _, err = db.Exec("UPDATE previews SET state='Removed' WHERE owner_id='bob'"); err != nil {
-		t.Fatal(err)
-	}
 	form := url.Values{"source": {"main"}, "sha": {b.SHA}, "digest": {b.Digest}}
 	r = httptest.NewRequest("POST", "/deploy", strings.NewReader(form.Encode()))
 	r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
@@ -201,9 +197,9 @@ func TestWorkspaceList(t *testing.T) {
 	r.AddCookie(&http.Cookie{Name: session, Value: "bob-session"})
 	w = httptest.NewRecorder()
 	s.handler().ServeHTTP(w, r)
-	var staging bool
-	if err = db.QueryRow("SELECT le_staging FROM previews WHERE owner_id='bob' AND state='Queued'").Scan(&staging); err != nil || staging || w.Code != 303 {
-		t.Fatal(w.Code, staging, err)
+	var count, staging int
+	if err = db.QueryRow("SELECT count(*), count(*) FILTER (WHERE le_staging) FROM previews WHERE owner_id='bob' AND state='Queued'").Scan(&count, &staging); err != nil || count != 2 || staging != 1 || w.Code != 303 {
+		t.Fatal(w.Code, count, staging, err)
 	}
 	version := strings.Repeat("a", 32)
 	var id string
@@ -269,8 +265,8 @@ func TestWorkspaceList(t *testing.T) {
 	r.AddCookie(&http.Cookie{Name: session, Value: "bob-session"})
 	w = httptest.NewRecorder()
 	s.handler().ServeHTTP(w, r)
-	if !strings.Contains(w.Body.String(), "Destroy happy-goat") {
-		t.Fatal("queued requests hid a running deployment")
+	if !strings.Contains(w.Body.String(), "Destroy happy-goat") || strings.Count(w.Body.String(), "Destroy prv-") != 100 {
+		t.Fatal("workspace list omitted previews")
 	}
 	if err = db.Close(); err != nil {
 		t.Fatal(err)

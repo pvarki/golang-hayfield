@@ -249,9 +249,7 @@ func (s web) portal(w http.ResponseWriter, r *http.Request) {
 				v.Error = source.Changed.Error()
 				v.Build = &b
 			default:
-				if e = store.Submit(ctx, s.db, owner, v.Email, b, expires, v.Comment, !v.Production); e == store.ErrAlreadyActive {
-					v.Error = "You already have a deployment for this source. Your existing deployment is unchanged."
-				} else if e != nil {
+				if e = store.Submit(ctx, s.db, owner, v.Email, b, expires, v.Comment, !v.Production); e != nil {
 					unavailable(w)
 					return
 				}
@@ -284,7 +282,7 @@ func (s web) portal(w http.ResponseWriter, r *http.Request) {
  state='Starting' AND NOT stop AND vm_up_at IS NOT NULL AND vm_up_at < now() - interval '25 minutes'
  FROM previews
  WHERE state!='Removed' OR (owner_id=$1 AND message!='')
- ORDER BY state='Removed',state='Queued',created DESC LIMIT 100`, owner)
+ ORDER BY state='Removed',state='Queued',created DESC`, owner)
 	if e != nil {
 		unavailable(w)
 		return
