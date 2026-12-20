@@ -12,7 +12,7 @@ import (
 )
 
 func TestLiveArchive(t *testing.T) {
-	token := os.Getenv("LIMSA_TEST_GITHUB_TOKEN")
+	token := os.Getenv("HAYFIELD_TEST_GITHUB_TOKEN")
 	if token == "" {
 		t.Skip("opt-in read-only GitHub test")
 	}

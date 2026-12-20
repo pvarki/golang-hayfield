@@ -18,7 +18,7 @@ FROM scratch AS base
 COPY --from=compile /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/
 USER 65532:65532
 FROM base AS portal
-COPY --from=staging /staging.pem /etc/limsakone/staging.pem
+COPY --from=staging /staging.pem /etc/hayfield/staging.pem
 FROM portal AS web
 COPY --from=compile /out/web /web
 EXPOSE 8080

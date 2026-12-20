@@ -98,7 +98,7 @@ jobs:
         run: scripts/root.sh build/terraform-k8s-deployment
       - uses: pvarki/config-ci-library/.github/actions/publish-image@fffb737257f6a08b0bbd03aa8f9e090cc610e7b6
         with:
-          product: limsakone
+          product: hayfield
           component: ${{ matrix.component }}
           target: ${{ matrix.target }}
           platforms: linux/amd64

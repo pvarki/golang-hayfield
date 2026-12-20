@@ -18,10 +18,10 @@ import (
 	"unicode/utf8"
 
 	"github.com/coreos/go-oidc/v3/oidc"
-	"github.com/pvarki/golang-limsakone/internal/enrollment"
-	"github.com/pvarki/golang-limsakone/internal/job"
-	"github.com/pvarki/golang-limsakone/internal/source"
-	"github.com/pvarki/golang-limsakone/internal/store"
+	"github.com/pvarki/golang-hayfield/internal/enrollment"
+	"github.com/pvarki/golang-hayfield/internal/job"
+	"github.com/pvarki/golang-hayfield/internal/source"
+	"github.com/pvarki/golang-hayfield/internal/store"
 	"golang.org/x/oauth2"
 )
 

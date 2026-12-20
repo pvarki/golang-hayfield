@@ -7,8 +7,8 @@ import (
 	"github.com/dustinkirkland/golang-petname"
 	"github.com/jackc/pgx/v5/pgconn"
 	_ "github.com/jackc/pgx/v5/stdlib"
-	"github.com/pvarki/golang-limsakone/internal/job"
-	"github.com/pvarki/golang-limsakone/internal/source"
+	"github.com/pvarki/golang-hayfield/internal/job"
+	"github.com/pvarki/golang-hayfield/internal/source"
 	"os"
 	"time"
 )

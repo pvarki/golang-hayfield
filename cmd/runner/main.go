@@ -16,7 +16,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/pvarki/golang-limsakone/internal/job"
+	"github.com/pvarki/golang-hayfield/internal/job"
 )
 
 // Terraform's Azure backend speaks IMDS. Keep ACA's identity header in the

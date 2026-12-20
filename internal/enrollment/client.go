@@ -13,7 +13,7 @@ import (
 func PreviewClient(staging bool, timeout time.Duration) (*http.Client, error) {
 	c := &http.Client{Timeout: timeout, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	if staging {
-		pem, err := os.ReadFile("/etc/limsakone/staging.pem")
+		pem, err := os.ReadFile("/etc/hayfield/staging.pem")
 		if err != nil {
 			return nil, err
 		}

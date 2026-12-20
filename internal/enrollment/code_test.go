@@ -17,7 +17,7 @@ import (
 
 	"github.com/Azure/azure-sdk-for-go/sdk/security/keyvault/azkeys"
 	"github.com/google/uuid"
-	"github.com/pvarki/golang-limsakone/internal/job"
+	"github.com/pvarki/golang-hayfield/internal/job"
 )
 
 type roundTrip func(*http.Request) (*http.Response, error)

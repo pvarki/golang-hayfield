@@ -3,7 +3,7 @@ package main
 import (
 	"context"
 	"database/sql"
-	"github.com/pvarki/golang-limsakone/internal/source"
+	"github.com/pvarki/golang-hayfield/internal/source"
 	"net/http"
 	"net/http/httptest"
 	"net/url"

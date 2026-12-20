@@ -1,4 +1,4 @@
-# Limsakone for OpenDefence platform previews
+# Hayfield for OpenDefence platform previews
 
 > Historical planning document. For the deployed Go service, follow the [current setup](../README.md) and [Dev inventory](https://github.com/pvarki/terraform-static-infra/pull/62). The access checks and proposed permissions below predate the dedicated vault, preview group and state container.
 

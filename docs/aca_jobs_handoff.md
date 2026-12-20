@@ -9,7 +9,7 @@ The regular job deploys instances into FDF-PVARKI-SOLUTION-Dev. The island job
 runs inside the test VNet in ORDER-Dev and initially manages only a disposable
 fixture. Keep identities, state stores and ledgers separate across environments.
 
-For [simplified Limsakone](limsakone_pr_preview_plan.md), deploy three Go
+For [Hayfield](hayfield_pr_preview_plan.md), deploy three Go
 commands with distinct user-assigned managed identities. Only the dispatcher
 starts the job. The k8s-only preview service uses the deployment protocol
 described below. The existing store's TypeScript settings and Miniwerk
