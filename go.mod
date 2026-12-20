@@ -1,4 +1,4 @@
-module github.com/pvarki/golang-limsakone
+module github.com/pvarki/golang-hayfield
 
 go 1.27.4
 

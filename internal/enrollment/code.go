@@ -13,7 +13,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-	"github.com/pvarki/golang-limsakone/internal/job"
+	"github.com/pvarki/golang-hayfield/internal/job"
 )
 
 var legacyName = regexp.MustCompile("^prv-[0-9a-f]{12}$")

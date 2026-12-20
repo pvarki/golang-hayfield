@@ -4,7 +4,7 @@ package main
 import (
 	"context"
 	"fmt"
-	"github.com/pvarki/golang-limsakone/internal/source"
+	"github.com/pvarki/golang-hayfield/internal/source"
 	"log"
 	"net/http"
 	"os"

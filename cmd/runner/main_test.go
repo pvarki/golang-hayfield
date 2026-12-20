@@ -2,8 +2,8 @@ package main
 
 import (
 	"errors"
-	"github.com/pvarki/golang-limsakone/internal/job"
-	"github.com/pvarki/golang-limsakone/internal/source"
+	"github.com/pvarki/golang-hayfield/internal/job"
+	"github.com/pvarki/golang-hayfield/internal/source"
 	"strings"
 	"testing"
 )

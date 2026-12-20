@@ -1,4 +1,4 @@
-# Limsakone
+# Hayfield
 
 Development preview portal for OpenDefence. Google Workspace members at
 `opendefence.fi` can deploy the signed online package for the exact current
@@ -24,13 +24,18 @@ to see an error after 25 minutes of waiting for services. Health checks
 continue. Older previews can lack timestamps.
 
 Each submission creates a separate preview, even for the same commit on
-`main` or a PR. Limsakone does not cap the number of previews. Use comments
+`main` or a PR. Hayfield does not cap the number of previews. Use comments
 to identify parallel tests.
 
-Use **Destroy** when finished. [ORDER-Dev](https://order.dev.pvarki.fi)
+Use **Destroy** when finished. [ORDER-Dev](https://hayfield.dev.pvarki.fi)
 supports shared previews. Check the creator and preview name before confirming
 removal. All signed-in members can remove any active preview. The portal
 records the email of the first person who requested removal.
+
+The Go binary embeds the dark theme and page template from `cmd/web`.
+The portal uses native HTML controls. It needs no frontend build.
+The optional `expiry.js` script shows the expiry date as you edit **Days**.
+The server always calculates the date on submission.
 
 The main lifecycle test on 2026-12-19 used v2026.12.6 and verified HTTPS
 health for TAK, MTX, Matrix, Mumble and CryptPad. ACA executions
@@ -90,10 +95,10 @@ runner grant for older deployments.
 
 ## Setup
 
-1. Bind `order.dev.pvarki.fi` to the web app with HTTPS in the ORDER-Dev
+1. Bind `hayfield.dev.pvarki.fi` to the web app with HTTPS in the ORDER-Dev
    `dev.pvarki.fi` zone. Set the Google OAuth audience to Internal and create
    a Web application with redirect URI
-   `https://order.dev.pvarki.fi/oidc/callback`. Use scopes `openid email`.
+   `https://hayfield.dev.pvarki.fi/oidc/callback`. Use scopes `openid email`.
    Set `GOOGLE_CLIENT_ID` and reference the Key Vault secret
    `limsakone-google-client-secret` via ACA as `GOOGLE_CLIENT_SECRET`.
    In ORDER-Dev, open `FDF-PVARKI-ORDER-Dev-common` → `kv-limsakone-dev`
@@ -101,7 +106,9 @@ runner grant for older deployments.
    Grant the web identity Key Vault Secrets User on this secret only.
    Use the versionless reference
    `https://kv-limsakone-dev.vault.azure.net/secrets/limsakone-google-client-secret`.
-   The default `PUBLIC_ORIGIN` is `https://order.dev.pvarki.fi`.
+   The default `PUBLIC_ORIGIN` is `https://hayfield.dev.pvarki.fi`.
+   Keep the HTTPS binding for `order.dev.pvarki.fi`. It redirects browser
+   visits to Hayfield. Sign in again on the new host.
    Use separate OAuth clients for other origins. The server verifies the
    signed Workspace domain, nonce, issuer and audience and uses the Google
    subject to identify the owner. All signed-in Workspace users can see each
@@ -192,11 +199,16 @@ check that the version in `.bumpversion.toml` differs from the base branch.
 
 After checks pass on same-repository PRs and pushes to main, the shared
 `publish-image` action builds Linux amd64 images on `arc-runner-set` for
-GHCR and the shared ACR. Under `pvarki/`, web is `limsakone-server`,
-dispatcher is `limsakone-worker` and runner is `limsakone-tool`.
+GHCR and the shared ACR. Under `pvarki/`, web is `hayfield-server`,
+dispatcher is `hayfield-worker` and runner is `hayfield-tool`.
 The action reads `MAJOR.MINOR.PATCH+YYMMDD` from `.bumpversion.toml`.
 Use `uvx bump-my-version bump patch` for a patch release. The build part
 uses the calendar date. Publishing leaves ACA image pins unchanged.
+
+Dev still uses the original Azure resource names, vault keys, state and tags.
+Promote the Hayfield images by digest to `limsakone/web`, `limsakone/dispatcher`
+and `limsakone/runner`, respectively. Keep the old runner images available.
+Existing previews use their saved runner for removal.
 
 Only the runner build checks out `pvarki/terraform-k8s-deployment` using
 the read-only deploy key in `TERRAFORM_K8S_DEPLOYMENT_SSH_KEY`. Local and
@@ -208,7 +220,7 @@ go test -race ./...
 # Optional. Use a disposable database initialized with all migrations.
 TEST_DATABASE_URL="$SETUP_URL" go test -count=1 ./cmd/dispatcher
 # Optional authenticated read. Downloads and hashes the live release archive.
-LIMSA_TEST_GITHUB_TOKEN="$(gh auth token)" go test -count=1 ./internal/source
+HAYFIELD_TEST_GITHUB_TOKEN="$(gh auth token)" go test -count=1 ./internal/source
 # The sibling checkout must contain the reviewed k8s infrastructure commit.
 scripts/root.sh ../terraform-k8s-deployment
 for target in web dispatcher runner; do
@@ -225,7 +237,7 @@ connected mode. No PR-controlled Terraform, shell parameters or runner image.
 The VM needs outbound access. The pinned deployment module defines NSG
 ingress, including TAK, Matrix RTC, MediaMTX, Mumble and key-only SSH.
 SSH defaults to all IPv4 sources. The Kubernetes API has no public rule
-unless admin networks are supplied. Limsakone adds no guest firewall.
+unless admin networks are supplied. Hayfield adds no guest firewall.
 
 ## Recovery
 
@@ -259,12 +271,12 @@ destroy requests. The dispatcher has a separate `DISPATCH_ENABLED` flag.
 
 ## Rollout and review
 
-The [preview plan](docs/limsakone_pr_preview_plan.md) and [ACA handoff](docs/aca_jobs_handoff.md)
+The [preview plan](docs/hayfield_pr_preview_plan.md) and [ACA handoff](docs/aca_jobs_handoff.md)
 record the original design and island constraints. Use the settings above for the live service.
 
 1. Review the [pinned infrastructure source](https://github.com/pvarki/terraform-k8s-deployment/pull/48).
    Keep the pinned commit available when merging.
-2. [TIP deployments](https://github.com/pvarki/golang-limsakone/pull/5) build open
+2. [TIP deployments](https://github.com/pvarki/golang-hayfield/pull/5) build open
    platform PRs on the VM. They do not require the proposed
    [platform publisher](https://github.com/pvarki/opendefence-platform/pull/176).
    Main still uses a signed release.

@@ -5,7 +5,7 @@ import (
 	"crypto/rand"
 	"crypto/sha256"
 	"database/sql"
-	_ "embed"
+	"embed"
 	"encoding/base64"
 	"html/template"
 	"log"
@@ -18,23 +18,31 @@ import (
 	"unicode/utf8"
 
 	"github.com/coreos/go-oidc/v3/oidc"
-	"github.com/pvarki/golang-limsakone/internal/enrollment"
-	"github.com/pvarki/golang-limsakone/internal/job"
-	"github.com/pvarki/golang-limsakone/internal/source"
-	"github.com/pvarki/golang-limsakone/internal/store"
+	"github.com/pvarki/golang-hayfield/internal/enrollment"
+	"github.com/pvarki/golang-hayfield/internal/job"
+	"github.com/pvarki/golang-hayfield/internal/source"
+	"github.com/pvarki/golang-hayfield/internal/store"
 	"golang.org/x/oauth2"
 )
 
 const domain = "opendefence.fi"
+const devOrigin = "https://hayfield.dev.pvarki.fi"
 const session = "__Host-preview"
 const attempt = "__Host-login"
 
-//go:embed expiry.js
-var expiryJS string
+//go:embed expiry.js hayfield.css
+var assets embed.FS
 
 //go:embed index.html
 var html string
-var page = template.Must(template.New("portal").Parse(html))
+var page = template.Must(template.New("portal").Funcs(template.FuncMap{
+	"prNumber": func(input string) string {
+		if n, ok := strings.CutPrefix(input, "https://github.com/"+source.Repo+"/pull/"); ok {
+			return n
+		}
+		return ""
+	},
+}).Parse(html))
 
 type web struct {
 	deployEnabled bool
@@ -130,6 +138,7 @@ type item struct {
 	ID, Name, Owner, StoppedBy, Source, Revision, State, Message, URL string
 	Stop                                                              bool
 }
+
 type view struct {
 	Days, Comment       string
 	Production          bool
@@ -247,7 +256,11 @@ func (s web) portal(w http.ResponseWriter, r *http.Request) {
 				v.Build = &b
 			case r.PostForm.Get("sha") != b.SHA || r.PostForm.Get("digest") != b.Digest:
 				v.Error = source.Changed.Error()
-				v.Build = &b
+				if b.Source == "main" {
+					v.Main = &b
+				} else {
+					v.Build = &b
+				}
 			default:
 				if e = store.Submit(ctx, s.db, owner, v.Email, b, expires, v.Comment, !v.Production); e != nil {
 					unavailable(w)
@@ -313,10 +326,9 @@ func (s web) portal(w http.ResponseWriter, r *http.Request) {
 }
 func (s web) handler() http.Handler {
 	mux := http.NewServeMux()
-	mux.HandleFunc("GET /expiry.js", func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "text/javascript; charset=utf-8")
-		w.Write([]byte(expiryJS))
-	})
+	static := http.FileServerFS(assets)
+	mux.Handle("GET /hayfield.css", static)
+	mux.Handle("GET /expiry.js", static)
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(204) })
 	mux.HandleFunc("GET /login", s.login)
 	mux.HandleFunc("GET /oidc/callback", s.callback)
@@ -335,7 +347,16 @@ func (s web) handler() http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
 		w.Header().Set("Referrer-Policy", "no-referrer")
-		w.Header().Set("Content-Security-Policy", "default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; frame-ancestors 'none'; form-action 'self'; base-uri 'none'")
+		w.Header().Set("Content-Security-Policy", "default-src 'none'; script-src 'self'; style-src 'self'; frame-ancestors 'none'; form-action 'self'; base-uri 'none'")
+		// Start sign-in on the host that owns the callback cookie. Never forward codes or POST bodies.
+		if s.origin == devOrigin && strings.EqualFold(strings.TrimSuffix(r.Host, ":443"), "order.dev.pvarki.fi") && r.URL.Path != "/healthz" {
+			if r.Method == "GET" || r.Method == "HEAD" {
+				http.Redirect(w, r, devOrigin+"/", http.StatusFound)
+			} else {
+				http.Error(w, "Invalid origin", http.StatusForbidden)
+			}
+			return
+		}
 		if r.Method == "POST" && r.Header.Get("Origin") != s.origin {
 			http.Error(w, "Invalid origin", 403)
 			return
@@ -349,7 +370,7 @@ func (s web) handler() http.Handler {
 func main() {
 	origin := os.Getenv("PUBLIC_ORIGIN")
 	if origin == "" {
-		origin = "https://order.dev.pvarki.fi"
+		origin = devOrigin
 	}
 	u, e := url.Parse(origin)
 	if e != nil || u.Host == "" || origin != "https://"+u.Host {

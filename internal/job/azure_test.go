@@ -6,7 +6,7 @@ import (
 	"errors"
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore"
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore/policy"
-	"github.com/pvarki/golang-limsakone/internal/source"
+	"github.com/pvarki/golang-hayfield/internal/source"
 	"io"
 	"net/http"
 	"strings"

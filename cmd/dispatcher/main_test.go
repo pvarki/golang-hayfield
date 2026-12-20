@@ -3,9 +3,9 @@ package main
 import (
 	"context"
 	"database/sql"
-	"github.com/pvarki/golang-limsakone/internal/job"
-	"github.com/pvarki/golang-limsakone/internal/source"
-	"github.com/pvarki/golang-limsakone/internal/store"
+	"github.com/pvarki/golang-hayfield/internal/job"
+	"github.com/pvarki/golang-hayfield/internal/source"
+	"github.com/pvarki/golang-hayfield/internal/store"
 	"os"
 	"strings"
 	"testing"
