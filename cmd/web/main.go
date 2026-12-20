@@ -169,8 +169,8 @@ func (s web) portal(w http.ResponseWriter, r *http.Request) {
 				http.Error(w, "Invalid submission", 400)
 				return
 			}
-			var id, version, pet string
-			err := s.db.QueryRowContext(ctx, `SELECT id,enrollment_version,coalesce(pet_name,'') FROM previews WHERE id::text=$1 AND owner_id=$2 AND state='Ready' AND NOT stop AND enrollment_version IS NOT NULL`, r.PostForm.Get("id"), owner).Scan(&id, &version, &pet)
+			var id, version, pet, zone string
+			err := s.db.QueryRowContext(ctx, `SELECT id,enrollment_version,coalesce(pet_name,''),coalesce(dns_zone,'') FROM previews WHERE id::text=$1 AND owner_id=$2 AND state='Ready' AND NOT stop AND enrollment_version IS NOT NULL`, r.PostForm.Get("id"), owner).Scan(&id, &version, &pet, &zone)
 			if err == sql.ErrNoRows {
 				http.Error(w, "Enrollment unavailable", 403)
 				return
@@ -180,15 +180,15 @@ func (s web) portal(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 			origin, _ := url.Parse(s.origin)
-			name := (job.Request{ID: id, PetName: pet}).Name()
-			code, err := s.issue(ctx, name, version, origin.Hostname())
+			host := (job.Request{ID: id, PetName: pet, DNSZone: zone}).Host()
+			code, err := s.issue(ctx, host, version, origin.Hostname())
 			if err != nil {
 				http.Error(w, "Could not generate an admin code. Check preview health and retry.", 502)
 				return
 			}
 			log.Printf("admin code issued for preview %s to owner %s", id, owner)
 			v.Code = code
-			v.Link = "https://" + name + "." + job.Zone + "/login?code=" + url.QueryEscape(code)
+			v.Link = "https://" + host + "/login?code=" + url.QueryEscape(code)
 			w.Header().Set("Referrer-Policy", "no-referrer")
 			if err := page.Execute(w, v); err != nil {
 				log.Print("render failed")
@@ -250,7 +250,7 @@ func (s web) portal(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	rows, e := s.db.QueryContext(ctx, `SELECT id,source,left(revision,10),state,message,stop,
- coalesce(owner_email,'Unknown creator'),coalesce(stop_requested_by,''),coalesce(to_char(expires_on,'YYYY-MM-DD'),''), owner_id=$1 AND enrollment_version IS NOT NULL, coalesce(pet_name,'') FROM previews
+ coalesce(owner_email,'Unknown creator'),coalesce(stop_requested_by,''),coalesce(to_char(expires_on,'YYYY-MM-DD'),''), owner_id=$1 AND enrollment_version IS NOT NULL, coalesce(pet_name,''),coalesce(dns_zone,'') FROM previews
  WHERE state!='Removed' OR (owner_id=$1 AND message!='')
  ORDER BY state='Removed',created DESC LIMIT 100`, owner)
 	if e != nil {
@@ -260,14 +260,16 @@ func (s web) portal(w http.ResponseWriter, r *http.Request) {
 	defer rows.Close()
 	for rows.Next() {
 		var i item
-		if rows.Scan(&i.ID, &i.Source, &i.Revision, &i.State, &i.Message, &i.Stop, &i.Owner, &i.StoppedBy, &i.Expires, &i.CanEnroll, &i.Name) != nil {
+		var zone string
+		if rows.Scan(&i.ID, &i.Source, &i.Revision, &i.State, &i.Message, &i.Stop, &i.Owner, &i.StoppedBy, &i.Expires, &i.CanEnroll, &i.Name, &zone) != nil {
 			unavailable(w)
 			return
 		}
-		i.Name = (job.Request{ID: i.ID, PetName: i.Name}).Name()
+		q := job.Request{ID: i.ID, PetName: i.Name, DNSZone: zone}
+		i.Name = q.Name()
 		i.CanEnroll = i.CanEnroll && s.issue != nil && i.State == "Ready" && !i.Stop
 		if i.State == "Ready" && !i.Stop {
-			i.URL = "https://" + i.Name + "." + job.Zone
+			i.URL = "https://" + q.Host()
 		}
 		v.Items = append(v.Items, i)
 	}

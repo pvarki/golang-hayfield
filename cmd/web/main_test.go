@@ -153,7 +153,7 @@ func TestWorkspaceList(t *testing.T) {
 		}
 	}
 	var days int
-	if err = db.QueryRow("SELECT expires_on-(created AT TIME ZONE 'UTC')::date FROM previews WHERE owner_id='bob'").Scan(&days); err != nil || days != 7 {
+	if err = db.QueryRow("SELECT expires_on-(created AT TIME ZONE 'UTC')::date FROM previews WHERE owner_id='bob' AND dns_zone='solution.dev.pvarki.fi'").Scan(&days); err != nil || days != 7 {
 		t.Fatal(days, err)
 	}
 	version := strings.Repeat("a", 32)
@@ -161,10 +161,11 @@ func TestWorkspaceList(t *testing.T) {
 	if err = db.QueryRow("UPDATE previews SET state='Ready', enrollment_version=$1, pet_name='happy-goat' WHERE owner_id='alice' RETURNING id", version).Scan(&id); err != nil {
 		t.Fatal(err)
 	}
+	target := "happy-goat.preview.solution.dev.pvarki.fi"
 	calls := 0
 	s.issue = func(_ context.Context, got, v, issuer string) (string, error) {
 		calls++
-		if got != "happy-goat" || v != version || issuer != "order.dev.pvarki.fi" {
+		if got != target || v != version || issuer != "order.dev.pvarki.fi" {
 			t.Fatal("wrong enrollment target")
 		}
 		return "ABC123XYZ789", nil
@@ -177,7 +178,7 @@ func TestWorkspaceList(t *testing.T) {
 		r.AddCookie(&http.Cookie{Name: session, Value: "bob-session"})
 		w := httptest.NewRecorder()
 		s.handler().ServeHTTP(w, r)
-		if w.Code != want || w.Header().Get("Cache-Control") != "no-store" || strings.Contains(w.Body.String(), "https://happy-goat.preview.solution.dev.pvarki.fi/login?code=ABC123XYZ789") != (want == 200) {
+		if w.Code != want || w.Header().Get("Cache-Control") != "no-store" || strings.Contains(w.Body.String(), "https://"+target+"/login?code=ABC123XYZ789") != (want == 200) {
 			t.Fatal(w.Code, w.Body.String())
 		}
 	}
@@ -193,7 +194,12 @@ func TestWorkspaceList(t *testing.T) {
 		}
 		enroll(tc.status)
 	}
-	if calls != 1 {
+	target = "happy-goat.solution.dev.pvarki.fi"
+	if _, err = db.Exec("UPDATE previews SET dns_zone='solution.dev.pvarki.fi',enrollment_version=$1 WHERE id=$2", version, id); err != nil {
+		t.Fatal(err)
+	}
+	enroll(200)
+	if calls != 2 {
 		t.Fatal(calls)
 	}
 }

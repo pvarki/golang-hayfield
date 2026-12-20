@@ -9,6 +9,7 @@ import (
 	"io"
 	"net/http"
 	"regexp"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -20,8 +21,9 @@ var codeFormat = regexp.MustCompile("^[A-Z0-9]{12}$")
 
 type Signer func(context.Context, string, [sha256.Size]byte) ([]byte, error)
 
-func (sign Signer) Code(ctx context.Context, name, version, issuer string) (string, error) {
-	if (!job.ValidPet(name) && !legacyName.MatchString(name)) || !versionID.MatchString(version) {
+func (sign Signer) Code(ctx context.Context, host, version, issuer string) (string, error) {
+	name, zone, _ := strings.Cut(host, ".")
+	if (zone != job.Zone && zone != job.LegacyZone) || (!job.ValidPet(name) && !(zone == job.LegacyZone && legacyName.MatchString(name))) || !versionID.MatchString(version) {
 		return "", invalid
 	}
 	enc := base64.RawURLEncoding.EncodeToString
@@ -35,7 +37,7 @@ func (sign Signer) Code(ctx context.Context, name, version, issuer string) (stri
 	if err != nil {
 		return "", err
 	}
-	base := "https://" + name + "." + job.Zone + "/api/v1/token/"
+	base := "https://" + host + "/api/v1/token/"
 	jwt := msg + "." + enc(sig)
 	var exchanged struct{ JWT string }
 	if !post(ctx, base+"jwt/exchange", "", map[string]string{"jwt": jwt}, &exchanged) || exchanged.JWT == "" {

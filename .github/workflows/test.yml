@@ -22,7 +22,10 @@ jobs:
       - uses: actions/setup-go@v6
         with:
           go-version-file: go.mod
-      - run: psql "$TEST_DATABASE_URL" -v ON_ERROR_STOP=1 -f db/001.sql -f db/002.sql -f db/003.sql -f db/004.sql -f db/005.sql
+      - run: |
+          for migration in db/[0-9][0-9][0-9].sql; do
+            psql "$TEST_DATABASE_URL" -v ON_ERROR_STOP=1 -f "$migration"
+          done
       - run: test -z "$(gofmt -l cmd internal)"
       - run: go vet ./...
       - run: go test -race ./...

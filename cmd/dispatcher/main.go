@@ -31,7 +31,7 @@ type worker struct {
 }
 
 func healthy(ctx context.Context, name string) bool {
-	req, _ := http.NewRequestWithContext(ctx, "GET", "https://"+name+"."+job.Zone+"/api/v1/healthcheck/services", nil)
+	req, _ := http.NewRequestWithContext(ctx, "GET", "https://"+name+"/api/v1/healthcheck/services", nil)
 	client := http.Client{Timeout: 6 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	r, e := client.Do(req)
 	if e != nil {
@@ -61,11 +61,11 @@ func (w worker) step(ctx context.Context) error {
 		return e
 	}
 	defer tx.Rollback()
-	var id, owner, input, sha, digest, state, expires, pet string
+	var id, owner, input, sha, digest, state, expires, pet, zone string
 	var stop, deployed bool
-	e = tx.QueryRowContext(ctx, `SELECT id,owner_id,source,revision,digest,state,stop,deployed,coalesce(to_char(expires_on,'YYYY-MM-DD'),''),coalesce(pet_name,'') FROM previews
+	e = tx.QueryRowContext(ctx, `SELECT id,owner_id,source,revision,digest,state,stop,deployed,coalesce(to_char(expires_on,'YYYY-MM-DD'),''),coalesce(pet_name,''),coalesce(dns_zone,'') FROM previews
  WHERE due<=now() AND (state IN ('Queued','Creating','Starting','Removing') OR (stop AND state IN ('Ready','Failed')))
- ORDER BY due,created LIMIT 1 FOR UPDATE SKIP LOCKED`).Scan(&id, &owner, &input, &sha, &digest, &state, &stop, &deployed, &expires, &pet)
+ ORDER BY due,created LIMIT 1 FOR UPDATE SKIP LOCKED`).Scan(&id, &owner, &input, &sha, &digest, &state, &stop, &deployed, &expires, &pet, &zone)
 	if e != nil {
 		return e
 	}
@@ -111,7 +111,7 @@ func (w worker) step(ctx context.Context) error {
 		if _, e = tx.ExecContext(ctx, "UPDATE previews SET enrollment_version=$2 WHERE id=$1", id, version); e != nil {
 			return e
 		}
-		q := job.Request{Target: w.target, Build: b, ID: id, Expires: expires, EnrollmentKey: public, PetName: pet}
+		q := job.Request{Target: w.target, Build: b, ID: id, Expires: expires, EnrollmentKey: public, PetName: pet, DNSZone: zone}
 		if !q.Valid() {
 			return job.Conflict
 		}
@@ -127,7 +127,7 @@ func (w worker) step(ctx context.Context) error {
 		return e
 	}
 	var q job.Request
-	if json.Unmarshal(raw, &q) != nil || !q.Valid() || q.ID != id || q.PetName != pet || q.Expires != expires || q.Destroy != destroy || q.Build.SHA != sha || q.Build.Digest != digest || q.Build.Source != input {
+	if json.Unmarshal(raw, &q) != nil || !q.Valid() || q.ID != id || q.PetName != pet || q.DNSZone != zone || q.Expires != expires || q.Destroy != destroy || q.Build.SHA != sha || q.Build.Digest != digest || q.Build.Source != input {
 		return save("Blocked", "Saved request mismatch", 0)
 	}
 	if stop && !destroy && state != "Creating" {
@@ -139,7 +139,7 @@ func (w worker) step(ctx context.Context) error {
 		return save("Removing", "", 0)
 	}
 	if state == "Starting" {
-		if w.health(ctx, q.Name()) {
+		if w.health(ctx, q.Host()) {
 			return save("Ready", "", 0)
 		}
 		return save(state, "Waiting for services", 20)

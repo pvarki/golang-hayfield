@@ -159,3 +159,20 @@ func TestPetNameCompatibility(t *testing.T) {
 		}
 	}
 }
+
+func TestInstanceZone(t *testing.T) {
+	q := testRequest()
+	q.PetName = "frank-stallion"
+	if !q.Valid() || q.Host() != "frank-stallion.preview.solution.dev.pvarki.fi" || strings.Contains(q.Template().Containers[0].Env[0].Value, "DNSZone") {
+		t.Fatal("old preview changed")
+	}
+	legacy := q.Hash()
+	q.DNSZone = Zone
+	if !q.Valid() || q.Host() != "frank-stallion.solution.dev.pvarki.fi" || q.Hash() == legacy {
+		t.Fatal("new preview missing zone")
+	}
+	q.DNSZone = "example.org"
+	if q.Valid() {
+		t.Fatal("untrusted zone")
+	}
+}
