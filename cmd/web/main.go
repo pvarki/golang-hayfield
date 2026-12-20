@@ -123,6 +123,8 @@ func expiryDate(now time.Time, raw string) (time.Time, bool) {
 }
 
 type item struct {
+	TFStarted, VMUp                                                   string
+	ServiceTimeout                                                    bool
 	Expires, Comment                                                  string
 	CanEnroll, Staging                                                bool
 	ID, Name, Owner, StoppedBy, Source, Revision, State, Message, URL string
@@ -276,7 +278,11 @@ func (s web) portal(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	rows, e := s.db.QueryContext(ctx, `SELECT id,source,left(revision,10),state,message,stop,
- coalesce(owner_email,'Unknown creator'),coalesce(stop_requested_by,''),coalesce(to_char(expires_on,'YYYY-MM-DD'),''), owner_id=$1 AND enrollment_version IS NOT NULL, coalesce(pet_name,''),coalesce(dns_zone,''),comment,le_staging FROM previews
+ coalesce(owner_email,'Unknown creator'),coalesce(stop_requested_by,''),coalesce(to_char(expires_on,'YYYY-MM-DD'),''), owner_id=$1 AND enrollment_version IS NOT NULL, coalesce(pet_name,''),coalesce(dns_zone,''),comment,le_staging,
+ coalesce(to_char(tf_started_at AT TIME ZONE 'UTC','YYYY-MM-DD HH24:MI:SS'),''),
+ coalesce(to_char(vm_up_at AT TIME ZONE 'UTC','YYYY-MM-DD HH24:MI:SS'),''),
+ state='Starting' AND NOT stop AND vm_up_at IS NOT NULL AND vm_up_at < now() - interval '25 minutes'
+ FROM previews
  WHERE state!='Removed' OR (owner_id=$1 AND message!='')
  ORDER BY state='Removed',state='Queued',created DESC LIMIT 100`, owner)
 	if e != nil {
@@ -287,7 +293,7 @@ func (s web) portal(w http.ResponseWriter, r *http.Request) {
 	for rows.Next() {
 		var i item
 		var zone string
-		if rows.Scan(&i.ID, &i.Source, &i.Revision, &i.State, &i.Message, &i.Stop, &i.Owner, &i.StoppedBy, &i.Expires, &i.CanEnroll, &i.Name, &zone, &i.Comment, &i.Staging) != nil {
+		if rows.Scan(&i.ID, &i.Source, &i.Revision, &i.State, &i.Message, &i.Stop, &i.Owner, &i.StoppedBy, &i.Expires, &i.CanEnroll, &i.Name, &zone, &i.Comment, &i.Staging, &i.TFStarted, &i.VMUp, &i.ServiceTimeout) != nil {
 			unavailable(w)
 			return
 		}

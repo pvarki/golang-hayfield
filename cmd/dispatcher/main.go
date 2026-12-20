@@ -19,7 +19,7 @@ import (
 
 type executor interface {
 	Start(context.Context, job.Request) (string, error)
-	Poll(context.Context, job.Request, string) (string, error)
+	Poll(context.Context, job.Request, string) (job.Execution, error)
 }
 type worker struct {
 	db       *sql.DB
@@ -72,8 +72,12 @@ func (w worker) step(ctx context.Context) error {
 	if e != nil {
 		return e
 	}
+	var execution job.Execution
 	save := func(next, msg string, delay int) error {
-		if _, e := tx.ExecContext(ctx, "UPDATE previews SET state=$2,message=$3,due=clock_timestamp()+make_interval(secs=>$4),deployed=$5 WHERE id=$1", id, next, msg, delay, deployed); e != nil {
+		if _, e := tx.ExecContext(ctx, `UPDATE previews SET state=$2,message=$3,due=clock_timestamp()+make_interval(secs=>$4),deployed=$5,
+ tf_started_at=CASE WHEN state='Creating' THEN coalesce(tf_started_at,$6) ELSE tf_started_at END,
+ vm_up_at=CASE WHEN state='Creating' AND $2='Starting' THEN coalesce($7,clock_timestamp()) ELSE vm_up_at END
+ WHERE id=$1`, id, next, msg, delay, deployed, execution.StartTime, execution.EndTime); e != nil {
 			return e
 		}
 		if next != state {
@@ -150,7 +154,6 @@ func (w worker) step(ctx context.Context) error {
 		}
 		return save(state, "Waiting for services", 20)
 	}
-	var status string
 	if run == "" {
 		run, e = w.azure.Start(ctx, q)
 		if run != "" && !errors.Is(e, job.Conflict) {
@@ -159,7 +162,7 @@ func (w worker) step(ctx context.Context) error {
 			}
 		}
 	} else {
-		status, e = w.azure.Poll(ctx, q, run)
+		execution, e = w.azure.Poll(ctx, q, run)
 	}
 	if errors.Is(e, job.Conflict) {
 		return save("Blocked", "Azure execution or reservation mismatch. Contact an operator.", 0)
@@ -168,6 +171,7 @@ func (w worker) step(ctx context.Context) error {
 		log.Printf("reconciling %s: %v", q.Operation(), e)
 		return save(state, "Checking Azure execution. Do not resubmit.", 30)
 	}
+	status := execution.Status
 	switch status {
 	case "Succeeded", "Failed", "Stopped":
 		if _, e = tx.ExecContext(ctx, "UPDATE operations SET result=$3 WHERE preview=$1 AND destroy=$2", id, destroy, status); e != nil {

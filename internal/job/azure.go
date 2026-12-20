@@ -129,35 +129,41 @@ func (a *Azure) write(ctx context.Context, q Request, v record, tag string) (boo
 	}
 	return false, fmt.Errorf("write ledger: %d", r.StatusCode)
 }
-func (a *Azure) execution(ctx context.Context, q Request, id string) (string, error) {
+
+type Execution struct {
+	Status             string
+	StartTime, EndTime *time.Time
+}
+
+func (a *Azure) execution(ctx context.Context, q Request, id string) (Execution, error) {
 	job := q.JobID[strings.LastIndex(q.JobID, "/")+1:]
 	if !strings.HasPrefix(id, job+"-") || len(id) > 64 || strings.Trim(id, "abcdefghijklmnopqrstuvwxyz0123456789-") != "" {
-		return "", Conflict
+		return Execution{}, Conflict
 	}
 	r, e := a.call(ctx, "GET", arm+q.JobID+"/executions/"+id+api, nil, "")
 	if e != nil {
-		return "", e
+		return Execution{}, e
 	}
 	defer r.Body.Close()
 	if r.StatusCode != 200 {
-		return "", fmt.Errorf("read execution: %d", r.StatusCode)
+		return Execution{}, fmt.Errorf("read execution: %d", r.StatusCode)
 	}
 	var run struct {
 		Name       string
 		Properties struct {
-			Status   string
+			Execution
 			Template Template
 		}
 	}
 	if json.NewDecoder(io.LimitReader(r.Body, 1<<20)).Decode(&run) != nil {
-		return "", errors.New("incomplete execution response")
+		return Execution{}, errors.New("incomplete execution response")
 	}
 	if run.Name != id {
-		return "", Conflict
+		return Execution{}, Conflict
 	}
 	got, want := run.Properties.Template, q.Template()
 	if len(got.Containers) != 1 || len(got.Init) > 0 {
-		return "", Conflict
+		return Execution{}, Conflict
 	}
 	got.Init = nil
 	for _, t := range []Template{got, want} {
@@ -165,9 +171,9 @@ func (a *Azure) execution(ctx context.Context, q Request, id string) (string, er
 		sort.Slice(env, func(i, j int) bool { return env[i].Name < env[j].Name })
 	}
 	if !reflect.DeepEqual(got, want) {
-		return "", Conflict
+		return Execution{}, Conflict
 	}
-	return run.Properties.Status, nil
+	return run.Properties.Execution, nil
 }
 
 // Start consumes a single permanent POST permission. On an ambiguous response
@@ -252,11 +258,11 @@ func (a *Azure) Claim(ctx context.Context, q Request, id string) (string, error)
 	if !q.Valid() {
 		return "", Conflict
 	}
-	status, e := a.execution(ctx, q, id)
+	run, e := a.execution(ctx, q, id)
 	if e != nil {
 		return "", e
 	}
-	if status != "Running" && status != "Processing" {
+	if run.Status != "Running" && run.Status != "Processing" {
 		return "", Conflict
 	}
 	var asset string
@@ -265,25 +271,25 @@ func (a *Azure) Claim(ctx context.Context, q Request, id string) (string, error)
 	}
 	return asset, nil
 }
-func (a *Azure) Poll(ctx context.Context, q Request, id string) (string, error) {
+func (a *Azure) Poll(ctx context.Context, q Request, id string) (Execution, error) {
 	if !q.Valid() {
-		return "", Conflict
+		return Execution{}, Conflict
 	}
-	status, e := a.execution(ctx, q, id)
+	run, e := a.execution(ctx, q, id)
 	if e != nil {
-		return "", e
+		return Execution{}, e
 	}
 	if e = a.bind(ctx, q, id, nil); e != nil {
-		return "", e
+		return Execution{}, e
 	}
-	if status == "Succeeded" {
+	if run.Status == "Succeeded" {
 		v, _, e := a.read(ctx, q)
 		if e != nil {
-			return "", e
+			return Execution{}, e
 		}
 		if !v.Claimed || v.Run != id {
-			return "", Conflict
+			return Execution{}, Conflict
 		}
 	}
-	return status, nil
+	return run, nil
 }

@@ -31,7 +31,10 @@ input[name=days]{width:6em}output{color:#456362;font-size:.9rem}
 {{with .Build}}<article><div><b>{{.Source}} · {{if .TIP}}TIP (online){{else}}{{.Version}}{{end}}</b><br><code>{{.SHA}}</code></div>
 {{if $.DeployEnabled}}<form action="/deploy" method="post"><input type="hidden" name="source" value="{{.Source}}"><input type="hidden" name="sha" value="{{.SHA}}"><input type="hidden" name="digest" value="{{.Digest}}">{{template "options" $}}<button>Deploy</button></form>{{end}}</article>{{end}}
 <h2>Workspace previews</h2>
-{{range .Items}}<article><div><b>{{.Name}}</b> · {{.Owner}}<br><b>{{.Source}}</b> · <code>{{.Revision}}</code><br>{{.State}} · Let's Encrypt {{if .Staging}}staging{{else}}production{{end}}{{with .Expires}} · Expires {{.}} UTC{{end}}{{if .Stop}} · Stop requested{{with .StoppedBy}} by {{.}}{{end}}{{end}}<br><small>{{.Message}}</small></div>
+{{range .Items}}<article><div><b>{{.Name}}</b> · {{.Owner}}<br><b>{{.Source}}</b> · <code>{{.Revision}}</code><br>{{.State}} · Let's Encrypt {{if .Staging}}staging{{else}}production{{end}}{{with .Expires}} · Expires {{.}} UTC{{end}}{{if .Stop}} · Stop requested{{with .StoppedBy}} by {{.}}{{end}}{{end}}
+{{with .TFStarted}}<br><small>Terraform job started {{.}} UTC</small>{{end}}
+{{with .VMUp}}<br><small>VM provisioned {{.}} UTC</small>{{end}}
+{{if .ServiceTimeout}}<p role="alert">Error: Services have taken more than 25 minutes to start. Health checks continue.</p>{{else}}{{with .Message}}<br><small>{{.}}</small>{{end}}{{end}}</div>
 {{if and .CanEnroll $.DeployEnabled}}<form method="post" action="/enroll"><input type="hidden" name="id" value="{{.ID}}"><button>Get admin code</button></form>{{end}}
 {{if .URL}}<a href="{{.URL}}" target="_blank" rel="noopener">Open ↗</a>{{end}}
 {{if and $.DeployEnabled (not .Stop) (ne .State "Removed") (ne .State "Blocked")}}<details><summary>Destroy</summary><form method="post" action="/destroy"><input type="hidden" name="id" value="{{.ID}}"><button class="secondary">Destroy {{.Name}}</button></form></details>{{end}}

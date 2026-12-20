@@ -134,6 +134,25 @@ func TestWorkspaceList(t *testing.T) {
 		t.Fatal(body)
 	}
 
+	for _, tc := range []struct {
+		state   string
+		minutes int
+		overdue bool
+	}{
+		{"Starting", 24, false}, {"Starting", 26, true}, {"Ready", 26, false},
+	} {
+		if _, err = db.Exec(`UPDATE previews SET state=$1,tf_started_at='2026-01-01 02:00:00+02',
+ vm_up_at=now()-make_interval(mins=>$2) WHERE owner_id='alice'`, tc.state, tc.minutes); err != nil {
+			t.Fatal(err)
+		}
+		w = httptest.NewRecorder()
+		s.handler().ServeHTTP(w, r)
+		body = w.Body.String()
+		if !strings.Contains(body, "Terraform job started 2026-01-01 00:00:00 UTC") || !strings.Contains(body, "VM provisioned") || strings.Contains(body, "more than 25 minutes") != tc.overdue {
+			t.Fatal(tc, body)
+		}
+	}
+
 	b := source.Build{Source: "main", SHA: strings.Repeat("a", 40), Version: "2026.12.6", Digest: "sha256:" + strings.Repeat("b", 64), RunID: 1, AssetID: 2}
 	s.origin = "https://order.dev.pvarki.fi"
 	s.resolve = func(context.Context, string) (source.Build, error) { return b, nil }

@@ -21,8 +21,10 @@ func (c *cloud) Start(_ context.Context, q job.Request) (string, error) {
 	c.started = append(c.started, q)
 	return "deploy-abc", nil
 }
-func (c *cloud) Poll(_ context.Context, q job.Request, id string) (string, error) {
-	return "Succeeded", c.pollErr
+func (c *cloud) Poll(_ context.Context, q job.Request, id string) (job.Execution, error) {
+	start := time.Date(2026, 12, 20, 10, 18, 2, 0, time.UTC)
+	end := start.Add(94 * time.Second)
+	return job.Execution{Status: "Succeeded", StartTime: &start, EndTime: &end}, c.pollErr
 }
 func TestPostgresPreview(t *testing.T) {
 	url := os.Getenv("TEST_DATABASE_URL")
@@ -93,6 +95,10 @@ func TestPostgresPreview(t *testing.T) {
 	check("Creating")
 	check("Starting")
 	check("Ready")
+	var elapsed int
+	if err := app.QueryRow("SELECT extract(epoch from vm_up_at-tf_started_at)::int FROM previews WHERE id=$1", id).Scan(&elapsed); err != nil || elapsed != 94 {
+		t.Fatal(elapsed, err)
+	}
 	var version string
 	if err := app.QueryRow("SELECT enrollment_version FROM previews WHERE id=$1", id).Scan(&version); err != nil || version != strings.Repeat("a", 32) || remote.started[0].EnrollmentKey != "public" {
 		t.Fatal("missing enrollment binding", err)
