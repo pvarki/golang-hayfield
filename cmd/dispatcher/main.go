@@ -123,7 +123,10 @@ func (w worker) step(ctx context.Context) error {
 	var raw []byte
 	var run string
 	destroy := state == "Removing"
-	if e = tx.QueryRowContext(ctx, "SELECT request,execution FROM operations WHERE preview=$1 AND destroy=$2", id, destroy).Scan(&raw, &run); e != nil {
+	if e = tx.QueryRowContext(ctx, "SELECT request,execution FROM operations WHERE preview=$1 AND destroy=$2", id, destroy).Scan(&raw, &run); errors.Is(e, sql.ErrNoRows) {
+		return save("Blocked", "Missing saved operation. Contact an operator.", 0)
+	}
+	if e != nil {
 		return e
 	}
 	var q job.Request
@@ -147,13 +150,16 @@ func (w worker) step(ctx context.Context) error {
 	var status string
 	if run == "" {
 		run, e = w.azure.Start(ctx, q)
-		if run != "" {
+		if run != "" && !errors.Is(e, job.Conflict) {
 			if _, err := tx.ExecContext(ctx, "UPDATE operations SET execution=$3 WHERE preview=$1 AND destroy=$2", id, destroy, run); err != nil {
 				return err
 			}
 		}
 	} else {
 		status, e = w.azure.Poll(ctx, q, run)
+	}
+	if errors.Is(e, job.Conflict) {
+		return save("Blocked", "Azure execution or reservation mismatch. Contact an operator.", 0)
 	}
 	if e != nil || run == "" {
 		log.Printf("reconciling %s: %v", q.Operation(), e)

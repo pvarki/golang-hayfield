@@ -30,7 +30,7 @@ type Azure struct {
 }
 
 func New(id string) (*Azure, error) {
-	if !uuid.MatchString(id) {
+	if !ValidID(id) {
 		return nil, errors.New("managed identity client ID required")
 	}
 	cred, e := azidentity.NewManagedIdentityCredential(&azidentity.ManagedIdentityCredentialOptions{ID: azidentity.ClientID(id)})
@@ -107,7 +107,10 @@ func (a *Azure) read(ctx context.Context, q Request) (record, string, error) {
 		return v, "", fmt.Errorf("read ledger: %d", r.StatusCode)
 	}
 	tag := r.Header.Get("ETag")
-	if tag == "" || json.NewDecoder(io.LimitReader(r.Body, 4096)).Decode(&v) != nil || v.Digest != q.Hash() || v.Claimed && v.Run == "" {
+	if tag == "" || json.NewDecoder(io.LimitReader(r.Body, 4096)).Decode(&v) != nil {
+		return record{}, "", errors.New("incomplete ledger response")
+	}
+	if v.Digest != q.Hash() || v.Claimed && v.Run == "" {
 		return v, "", Conflict
 	}
 	return v, tag, nil
@@ -146,7 +149,10 @@ func (a *Azure) execution(ctx context.Context, q Request, id string) (string, er
 			Template Template
 		}
 	}
-	if json.NewDecoder(io.LimitReader(r.Body, 1<<20)).Decode(&run) != nil || run.Name != id {
+	if json.NewDecoder(io.LimitReader(r.Body, 1<<20)).Decode(&run) != nil {
+		return "", errors.New("incomplete execution response")
+	}
+	if run.Name != id {
 		return "", Conflict
 	}
 	got, want := run.Properties.Template, q.Template()
@@ -240,7 +246,7 @@ func (a *Azure) bind(ctx context.Context, q Request, id string, asset *string) e
 			return nil
 		}
 	}
-	return Conflict
+	return errors.New("ledger changed during binding")
 }
 func (a *Azure) Claim(ctx context.Context, q Request, id string) (string, error) {
 	if !q.Valid() {

@@ -30,8 +30,10 @@ var image = regexp.MustCompile("^arkidevcr-f5eggaemh3b7fva6[.]azurecr[.]io/[a-z0
 
 type Target struct{ JobID, Image, RunnerID string }
 
+func ValidID(id string) bool { return uuid.MatchString(id) }
+
 func (t Target) Valid() bool {
-	return jobPath.MatchString(t.JobID) && image.MatchString(t.Image) && uuid.MatchString(t.RunnerID)
+	return jobPath.MatchString(t.JobID) && image.MatchString(t.Image) && ValidID(t.RunnerID)
 }
 
 type Request struct {
@@ -58,7 +60,7 @@ func (q Request) Valid() bool {
 			return false
 		}
 	}
-	return q.Target.Valid() && q.Build.Valid() && uuid.MatchString(q.ID) && (!q.RequireChanges || q.Destroy)
+	return q.Target.Valid() && q.Build.Valid() && ValidID(q.ID) && (!q.RequireChanges || q.Destroy)
 }
 func ValidPet(name string) bool {
 	return pet.MatchString(name) && !strings.HasSuffix(name, "-kid") && !strings.HasPrefix(name, "prv-")
