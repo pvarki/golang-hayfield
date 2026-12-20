@@ -113,6 +113,7 @@ type Template struct {
 func (q Request) Template() Template {
 	raw, _ := json.Marshal(q)
 	env := []Env{{Name: "PREVIEW_REQUEST", Value: string(raw)}}
+	// #nosec G101 -- The literal names an ACA secret reference for the SSH public key.
 	env = append(env, Env{Name: "TF_VAR_SSH_PUBLIC_KEY", Secret: "ssh-public-key"})
 	return Template{Containers: []Container{{"deploy", q.Image, []string{"/runner"}, []string{"execute"}, env, Resources{1, "2Gi"}}}}
 }

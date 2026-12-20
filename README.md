@@ -53,11 +53,11 @@ Existing packaged previews retain their saved runner and destroy metadata.
 Three separate user-assigned managed identities in FDF-PVARKI-ORDER-Dev.
 Attach one to each workload and grant each pull access to its own ACR image.
 
-| Workload | Identity | Permissions |
-|---|---|---|
-| web, HTTPS port 8080 | id-pvarki-preview-web | preview_web DB role, its own Key Vault secrets and RMAPI signing |
+| Workload                                    | Identity                     | Permissions                                                                                                                                                         |
+| ------------------------------------------- | ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| web, HTTPS port 8080                        | id-pvarki-preview-web        | preview_web DB role, its own Key Vault secrets and RMAPI signing                                                                                                    |
 | dispatcher, no ingress, minimum one replica | id-pvarki-preview-dispatcher | preview_dispatcher DB role, RMAPI key rotation, its GitHub credentials, Container Apps Jobs Operator on the one job and Storage Blob Data Contributor on the ledger |
-| runner, manual ACA job | id-pvarki-deployment-dev | Reader on the job, Storage Blob Data Contributor on state and ledger, deployment rights in FDF-PVARKI-SOLUTION-Dev, its own secret references |
+| runner, manual ACA job                      | id-pvarki-deployment-dev     | Reader on the job, Storage Blob Data Contributor on state and ledger, deployment rights in FDF-PVARKI-SOLUTION-Dev, its own secret references                       |
 
 Treat job start permission as privileged. It can override a whole execution
 template. Keep the web app away from ARM job actions, Blob state and runner
@@ -159,6 +159,22 @@ The five-minute lifetime applies to the signed JWT, not the code.
    browser. Keep tokens, code responses and login URLs out of logs.
 
 ## Build and test
+
+Run `prek run --all-files` with Go and gosec installed. CI checks the Go
+hooks and tests on pull requests and pushes to main. Pull requests also
+check that the version in `.bumpversion.toml` differs from the base branch.
+
+After checks pass on same-repository PRs and pushes to main, the shared
+`publish-image` action builds Linux amd64 images on `arc-runner-set` for
+GHCR and the shared ACR. Under `pvarki/`, web is `limsakone-server`,
+dispatcher is `limsakone-worker` and runner is `limsakone-tool`.
+The action reads `MAJOR.MINOR.PATCH+YYMMDD` from `.bumpversion.toml`.
+Use `uvx bump-my-version bump patch` for a patch release. The build part
+uses the calendar date. Publishing leaves ACA image pins unchanged.
+
+Only the runner build checks out `pvarki/terraform-k8s-deployment` using
+the read-only deploy key in `TERRAFORM_K8S_DEPLOYMENT_SSH_KEY`. Local and
+CI builds use the commit in `scripts/terraform-k8s-deployment.rev`.
 
 ```sh
 go vet ./...
