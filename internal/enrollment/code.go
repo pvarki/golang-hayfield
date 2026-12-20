@@ -21,10 +21,14 @@ var codeFormat = regexp.MustCompile("^[A-Z0-9]{12}$")
 
 type Signer func(context.Context, string, [sha256.Size]byte) ([]byte, error)
 
-func (sign Signer) Code(ctx context.Context, host, version, issuer string) (string, error) {
+func (sign Signer) Code(ctx context.Context, host, version, issuer string, staging bool) (string, error) {
 	name, zone, _ := strings.Cut(host, ".")
 	if (zone != job.Zone && zone != job.LegacyZone) || (!job.ValidPet(name) && !(zone == job.LegacyZone && legacyName.MatchString(name))) || !versionID.MatchString(version) {
 		return "", invalid
+	}
+	client, err := PreviewClient(staging, 8*time.Second)
+	if err != nil {
+		return "", err
 	}
 	enc := base64.RawURLEncoding.EncodeToString
 	now := time.Now()
@@ -40,17 +44,17 @@ func (sign Signer) Code(ctx context.Context, host, version, issuer string) (stri
 	base := "https://" + host + "/api/v1/token/"
 	jwt := msg + "." + enc(sig)
 	var exchanged struct{ JWT string }
-	if !post(ctx, base+"jwt/exchange", "", map[string]string{"jwt": jwt}, &exchanged) || exchanged.JWT == "" {
+	if !post(ctx, client, base+"jwt/exchange", "", map[string]string{"jwt": jwt}, &exchanged) || exchanged.JWT == "" {
 		return "", invalid
 	}
 	var result struct{ Code string }
-	if !post(ctx, base+"code/generate", exchanged.JWT, map[string]any{"claims": map[string]bool{"anon_admin_session": true}}, &result) || !codeFormat.MatchString(result.Code) {
+	if !post(ctx, client, base+"code/generate", exchanged.JWT, map[string]any{"claims": map[string]bool{"anon_admin_session": true}}, &result) || !codeFormat.MatchString(result.Code) {
 		return "", invalid
 	}
 	return result.Code, nil
 }
 
-func post(ctx context.Context, endpoint, bearer string, payload, output any) bool {
+func post(ctx context.Context, client *http.Client, endpoint, bearer string, payload, output any) bool {
 	data, err := json.Marshal(payload)
 	if err != nil {
 		return false
@@ -63,7 +67,7 @@ func post(ctx context.Context, endpoint, bearer string, payload, output any) boo
 	if bearer != "" {
 		req.Header.Set("Authorization", "Bearer "+bearer)
 	}
-	client := http.Client{Timeout: 8 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+
 	res, err := client.Do(req)
 	if err != nil {
 		return false

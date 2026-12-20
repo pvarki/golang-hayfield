@@ -42,6 +42,7 @@ type Request struct {
 	ID             string
 	Destroy        bool
 	RequireChanges bool
+	LEStaging      bool   `json:",omitempty"`
 	Expires        string `json:",omitempty"`
 	EnrollmentKey  string `json:",omitempty"`
 	PetName        string `json:",omitempty"`

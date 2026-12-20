@@ -54,11 +54,11 @@ Browser → web (ACA app, HTTPS) → PostgreSQL request queue
                              runner (manual ACA job) → SOLUTION-Dev
 ```
 
-| Go command | Proposed user-assigned managed identity | Responsibilities and permissions |
-|---|---|---|
-| `cmd/web` | `id-pvarki-preview-web` | Serve HTML with `net/http` and `html/template`, handle Google OIDC and sessions, resolve source metadata, submit requests and show status. Read only its own login, session and GitHub credentials. |
-| `cmd/dispatcher` | `id-pvarki-preview-dispatcher` | Poll PostgreSQL with `pgx`, verify the requested source and publisher independently, reserve workspaces, start jobs and reconcile results. Read its own verification credentials. Grant Container Apps Jobs Operator on the one job and Storage Blob Data Contributor on the ledger container only. |
-| `cmd/runner` | `id-pvarki-deployment-dev` | Verify its execution, claim the operation and run the Terraform CLI. Grant Reader on its job, Storage Blob Data Contributor on the ledger and state containers, access to required deployment secrets and the target resource permissions in the [ACA handoff](aca_jobs_handoff.md). |
+| Go command       | Proposed user-assigned managed identity | Responsibilities and permissions                                                                                                                                                                                                                                                                    |
+| ---------------- | --------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `cmd/web`        | `id-pvarki-preview-web`                 | Serve HTML with `net/http` and `html/template`, handle Google OIDC and sessions, resolve source metadata, submit requests and show status. Read only its own login, session and GitHub credentials.                                                                                                 |
+| `cmd/dispatcher` | `id-pvarki-preview-dispatcher`          | Poll PostgreSQL with `pgx`, verify the requested source and publisher independently, reserve workspaces, start jobs and reconcile results. Read its own verification credentials. Grant Container Apps Jobs Operator on the one job and Storage Blob Data Contributor on the ledger container only. |
+| `cmd/runner`     | `id-pvarki-deployment-dev`              | Verify its execution, claim the operation and run the Terraform CLI. Grant Reader on its job, Storage Blob Data Contributor on the ledger and state containers, access to required deployment secrets and the target resource permissions in the [ACA handoff](aca_jobs_handoff.md).                |
 
 Attach only the named identity to each workload. Select it explicitly with
 the Azure SDK for Go. Grant each identity pull access to its own image.
@@ -101,15 +101,15 @@ start code under the runner identity.
 
 ### Web endpoints
 
-| Endpoint | Responsibility |
-|---|---|
-| GET /login and GET /oidc/callback | Start Google login, verify callback and establish session |
-| POST /logout | Revoke session |
-| GET / | Show all active Workspace previews with their creators |
-| POST /resolve | Resolve main or a PR to a source, revision and build status |
-| POST /previews | Accept a source and expected revision, recheck, persist and queue |
-| GET /previews/:id | Poll status, safe failure reason and service URL |
-| POST /previews/:id/destroy | Record stop intent and queue cleanup idempotently |
+| Endpoint                          | Responsibility                                                    |
+| --------------------------------- | ----------------------------------------------------------------- |
+| GET /login and GET /oidc/callback | Start Google login, verify callback and establish session         |
+| POST /logout                      | Revoke session                                                    |
+| GET /                             | Show all active Workspace previews with their creators            |
+| POST /resolve                     | Resolve main or a PR to a source, revision and build status       |
+| POST /previews                    | Accept a source and expected revision, recheck, persist and queue |
+| GET /previews/:id                 | Poll status, safe failure reason and service URL                  |
+| POST /previews/:id/destroy        | Record stop intent and queue cleanup idempotently                 |
 
 ### Google Workspace
 
@@ -141,11 +141,15 @@ Accept exactly two request shapes. The UI supplies the expected SHA from
 the last resolution. The dispatcher rechecks it before creating an operation.
 
 ```json
-{"source":"main","expectedSha":"<displayed main SHA>"}
+{ "source": "main", "expectedSha": "<displayed main SHA>" }
 ```
 
 ```json
-{"source":"pr","url":"https://github.com/pvarki/opendefence-platform/pull/123","expectedSha":"<displayed PR head SHA>"}
+{
+  "source": "pr",
+  "url": "https://github.com/pvarki/opendefence-platform/pull/123",
+  "expectedSha": "<displayed PR head SHA>"
+}
 ```
 
 Use read-only GitHub App access with separate credentials for the web app
@@ -188,11 +192,11 @@ publishers, package paths, Azure scopes and job parameters.
 4. Select the package using the table below. Apply the same pending, failed
    and missing artifact behavior as main. Only a verified package can queue.
 
-| PR source | Automatic selection |
-|---|---|
-| `pvarki/opendefence-platform` | Online Zarf package built from that PR head |
+| PR source                                                                                       | Automatic selection                                                                                                |
+| ----------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------ |
+| `pvarki/opendefence-platform`                                                                   | Online Zarf package built from that PR head                                                                        |
 | Supported component such as `pvarki/python-rasenmaeher-api` or `pvarki/react-rasenmaeher-ui-v2` | A verified platform baseline plus only the component's CI image, packaged by a trusted workflow. Pin both digests. |
-| Infrastructure, runner or unmapped repository | Unsupported. Never run PR-supplied infrastructure with the deployment identity. |
+| Infrastructure, runner or unmapped repository                                                   | Unsupported. Never run PR-supplied infrastructure with the deployment identity.                                    |
 
 The [platform PR workflow](https://github.com/pvarki/opendefence-platform/blob/471b1f02b29f60469a387f875e03d1bca7485953/.github/workflows/pull_request.yml)
 currently tests a kind cluster and publishes a UI test image. Add a PR
@@ -211,18 +215,18 @@ Avoid branch checkouts and PR-provided shell arguments.
 
 The table lists the relevant inputs. The digest field is proposed work.
 
-| Job input | Source |
-|---|---|
-| `TERRAFORM_REPOSITORY` | `terraform-k8s-deployment` |
-| `DEPLOYMENT_TYPE` | `ONLINE` |
-| `DEPLOYMENT_PACKAGE_DIGEST` | Verified online package digest for main or PR |
-| `SUBSCRIPTION_ID` | `3847d867-f225-4c32-9e3e-38573a7bc5fd` |
-| `ZONE_RESOURCE_GROUP` / `ZONE_DNS_NAME` | `FDF-PVARKI-SOLUTION-static` / `solution.dev.pvarki.fi` |
-| `RESOURCE_GROUP_NAME_PREFIX` | Proposed `rg-k8s-preview` |
-| `DEPLOYMENT_NAME` / `WORKSPACE_NAME` | Reserved unique DNS label / `instance-<uuid>` |
-| `LEDGER_ACCOUNT` / `LEDGER_CONTAINER` / `STATE_CONTAINER` | `arkitfstate` / `deployment-operations` / `limsakone-state` |
-| `ACTION` / `OPERATION_ID` / `MANUAL_RUN` | `create` or `destroy` / unique operation UUID / `false` |
-| Job ID, image, identity, secrets | Fixed ORDER-Dev job, trusted k8s runner digest, runner identity and ACA secret references |
+| Job input                                                 | Source                                                                                    |
+| --------------------------------------------------------- | ----------------------------------------------------------------------------------------- |
+| `TERRAFORM_REPOSITORY`                                    | `terraform-k8s-deployment`                                                                |
+| `DEPLOYMENT_TYPE`                                         | `ONLINE`                                                                                  |
+| `DEPLOYMENT_PACKAGE_DIGEST`                               | Verified online package digest for main or PR                                             |
+| `SUBSCRIPTION_ID`                                         | `3847d867-f225-4c32-9e3e-38573a7bc5fd`                                                    |
+| `ZONE_RESOURCE_GROUP` / `ZONE_DNS_NAME`                   | `FDF-PVARKI-SOLUTION-static` / `solution.dev.pvarki.fi`                                   |
+| `RESOURCE_GROUP_NAME_PREFIX`                              | Proposed `rg-k8s-preview`                                                                 |
+| `DEPLOYMENT_NAME` / `WORKSPACE_NAME`                      | Reserved unique DNS label / `instance-<uuid>`                                             |
+| `LEDGER_ACCOUNT` / `LEDGER_CONTAINER` / `STATE_CONTAINER` | `arkitfstate` / `deployment-operations` / `limsakone-state`                               |
+| `ACTION` / `OPERATION_ID` / `MANUAL_RUN`                  | `create` or `destroy` / unique operation UUID / `false`                                   |
+| Job ID, image, identity, secrets                          | Fixed ORDER-Dev job, trusted k8s runner digest, runner identity and ACA secret references |
 
 Use the [PVARKI overlay](https://github.com/pvarki/terraform-k8s-deployment/blob/40c778e5b64f45e92fb1c3dbdff9096411690215/pipelines/org/PVARKI.yml)
 for the remaining environment defaults. Keep the application artifact digest

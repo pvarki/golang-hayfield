@@ -96,7 +96,7 @@ func TestReadOnlyResolution(t *testing.T) {
 			t.Fatal(err)
 		}
 		body := w.Body.String()
-		if (strings.Count(body, `name="days"`) == 2) != enabled || !strings.Contains(body, "v"+b.Version) || strings.Contains(body, "/deploy") != enabled || strings.Contains(body, "/destroy") != enabled {
+		if (strings.Count(body, `name="le_staging" value="1" checked`) == 2) != enabled || (strings.Count(body, `name="days"`) == 2) != enabled || !strings.Contains(body, "v"+b.Version) || strings.Contains(body, "/deploy") != enabled || strings.Contains(body, "/destroy") != enabled {
 			t.Fatal(body)
 		}
 	}
@@ -134,6 +134,25 @@ func TestWorkspaceList(t *testing.T) {
 		t.Fatal(body)
 	}
 
+	for _, tc := range []struct {
+		state   string
+		minutes int
+		overdue bool
+	}{
+		{"Starting", 24, false}, {"Starting", 26, true}, {"Ready", 26, false},
+	} {
+		if _, err = db.Exec(`UPDATE previews SET state=$1,tf_started_at='2026-01-01 02:00:00+02',
+ vm_up_at=now()-make_interval(mins=>$2) WHERE owner_id='alice'`, tc.state, tc.minutes); err != nil {
+			t.Fatal(err)
+		}
+		w = httptest.NewRecorder()
+		s.handler().ServeHTTP(w, r)
+		body = w.Body.String()
+		if !strings.Contains(body, "Terraform job started 2026-01-01 00:00:00 UTC") || !strings.Contains(body, "VM provisioned") || strings.Contains(body, "more than 25 minutes") != tc.overdue {
+			t.Fatal(tc, body)
+		}
+	}
+
 	b := source.Build{Source: "main", SHA: strings.Repeat("a", 40), Version: "2026.12.6", Digest: "sha256:" + strings.Repeat("b", 64), RunID: 1, AssetID: 2}
 	s.origin = "https://order.dev.pvarki.fi"
 	s.resolve = func(context.Context, string) (source.Build, error) { return b, nil }
@@ -148,7 +167,7 @@ func TestWorkspaceList(t *testing.T) {
 		{[]string{"7"}, []string{"  Demo\r\n<script>alert(1)</script>  "}, 303},
 		{nil, nil, 200},
 	} {
-		form := url.Values{"source": {"main"}, "sha": {b.SHA}, "digest": {b.Digest}, "days": tc.days, "comment": tc.comment}
+		form := url.Values{"source": {"main"}, "sha": {b.SHA}, "digest": {b.Digest}, "le_staging": {"1"}, "days": tc.days, "comment": tc.comment}
 		r = httptest.NewRequest("POST", "/deploy", strings.NewReader(form.Encode()))
 		r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 		r.Header.Set("Origin", s.origin)
@@ -168,8 +187,23 @@ func TestWorkspaceList(t *testing.T) {
 		t.Fatal("missing comment field or escaped multiline comment", body)
 	}
 	var days int
-	if err = db.QueryRow("SELECT expires_on-(created AT TIME ZONE 'UTC')::date FROM previews WHERE owner_id='bob' AND dns_zone='solution.dev.pvarki.fi'").Scan(&days); err != nil || days != 7 {
+	if err = db.QueryRow("SELECT expires_on-(created AT TIME ZONE 'UTC')::date FROM previews WHERE owner_id='bob' AND le_staging AND dns_zone='solution.dev.pvarki.fi'").Scan(&days); err != nil || days != 7 {
 		t.Fatal(days, err)
+	}
+	// An unchecked box is absent from the submitted form.
+	if _, err = db.Exec("UPDATE previews SET state='Removed' WHERE owner_id='bob'"); err != nil {
+		t.Fatal(err)
+	}
+	form := url.Values{"source": {"main"}, "sha": {b.SHA}, "digest": {b.Digest}}
+	r = httptest.NewRequest("POST", "/deploy", strings.NewReader(form.Encode()))
+	r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	r.Header.Set("Origin", s.origin)
+	r.AddCookie(&http.Cookie{Name: session, Value: "bob-session"})
+	w = httptest.NewRecorder()
+	s.handler().ServeHTTP(w, r)
+	var staging bool
+	if err = db.QueryRow("SELECT le_staging FROM previews WHERE owner_id='bob' AND state='Queued'").Scan(&staging); err != nil || staging || w.Code != 303 {
+		t.Fatal(w.Code, staging, err)
 	}
 	version := strings.Repeat("a", 32)
 	var id string
@@ -189,9 +223,9 @@ func TestWorkspaceList(t *testing.T) {
 	}
 	target := "happy-goat.preview.solution.dev.pvarki.fi"
 	calls := 0
-	s.issue = func(_ context.Context, got, v, issuer string) (string, error) {
+	s.issue = func(_ context.Context, got, v, issuer string, staging bool) (string, error) {
 		calls++
-		if got != target || v != version || issuer != "order.dev.pvarki.fi" {
+		if staging || got != target || v != version || issuer != "order.dev.pvarki.fi" {
 			t.Fatal("wrong enrollment target")
 		}
 		return "ABC123XYZ789", nil

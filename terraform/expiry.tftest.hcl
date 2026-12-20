@@ -64,7 +64,7 @@ run "enrollment_public_key" {
     error_message = "Main must verify its signed package without building PR source."
   }
   assert {
-    condition     = strcontains(base64decode(azurerm_linux_virtual_machine.node.user_data), ",EXTERNAL_JWT_PUBKEY_B64=${var.EXTERNAL_JWT_PUBKEY_B64}\n")
+    condition     = strcontains(base64decode(azurerm_linux_virtual_machine.node.user_data), ",LETSENCRYPT_ENVIRONMENT=production,UI_THEME=fdf,EXTERNAL_JWT_PUBKEY_B64=${var.EXTERNAL_JWT_PUBKEY_B64}\n")
     error_message = "The preview VM must pass the public key to the Zarf deployment."
   }
 }
@@ -77,12 +77,13 @@ run "tip" {
     values          = { fqdn = "happy-goat.solution.dev.pvarki.fi." }
   }
   variables {
-    DEPLOYMENT_TYPE    = "TIP"
-    DEPLOYMENT_POINTER = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
-    SIGNER             = ""
+    LETSENCRYPT_ENVIRONMENT = "staging"
+    DEPLOYMENT_TYPE         = "TIP"
+    DEPLOYMENT_POINTER      = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    SIGNER                  = ""
   }
   assert {
-    condition     = alltrue([for expected in ["TASK_X_REMOTE_TASKFILES=1 task --yes zarf:package:cloud ZARF_CONNECTED=true", var.DEPLOYMENT_POINTER, "package deploy package.tar.zst --connected", "sha256sum -c"] : strcontains(base64decode(local.node_userdata), expected)]) && !strcontains(base64decode(local.node_userdata), "package verify")
+    condition     = alltrue([for expected in ["LETSENCRYPT_ENVIRONMENT=staging,", "TASK_X_REMOTE_TASKFILES=1 task --yes zarf:package:cloud ZARF_CONNECTED=true", var.DEPLOYMENT_POINTER, "package deploy package.tar.zst --connected", "sha256sum -c"] : strcontains(base64decode(local.node_userdata), expected)]) && !strcontains(base64decode(local.node_userdata), "package verify")
     error_message = "TIP must check the pinned source, build online and deploy connected."
   }
 }

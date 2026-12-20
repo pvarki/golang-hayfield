@@ -7,14 +7,23 @@ COPY internal internal
 ARG TARGETARCH
 RUN for name in web dispatcher runner; do CGO_ENABLED=0 GOOS=linux GOARCH=$TARGETARCH go build -trimpath -o /out/$name ./cmd/$name || exit 1; done
 
+FROM compile AS staging
+ADD --checksum=sha256:3a5e1171e5f5c2d41522d438f225602e4236a68fb29c32399a95921a4ae80e73 https://letsencrypt.org/certs/staging/letsencrypt-stg-root-x1.pem /roots/x1.pem
+ADD --checksum=sha256:497c36c1b50c0daff30870d5908c9b97af29223d5510c5e6c24957d0cc502fb8 https://letsencrypt.org/certs/staging/letsencrypt-stg-root-x2.pem /roots/x2.pem
+ADD --checksum=sha256:bf41a8c5f7fffc181e46d5df1a2b867f0efb6e169df6f0a45bd4064b1d023084 https://letsencrypt.org/certs/staging/gen-y/root-ye.pem /roots/ye.pem
+ADD --checksum=sha256:73391ed55a3eb09f1284f8b548e540f5e265149c83ea0b79dd8ae97c016659d7 https://letsencrypt.org/certs/staging/gen-y/root-yr.pem /roots/yr.pem
+RUN cat /roots/*.pem > /staging.pem
+
 FROM scratch AS base
 COPY --from=compile /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/
 USER 65532:65532
-FROM base AS web
+FROM base AS portal
+COPY --from=staging /staging.pem /etc/limsakone/staging.pem
+FROM portal AS web
 COPY --from=compile /out/web /web
 EXPOSE 8080
 ENTRYPOINT ["/web"]
-FROM base AS dispatcher
+FROM portal AS dispatcher
 COPY --from=compile /out/dispatcher /dispatcher
 ENTRYPOINT ["/dispatcher"]
 

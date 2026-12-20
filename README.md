@@ -7,6 +7,20 @@ field defaults to 30. The portal calculates a UTC date at submission and
 passes it as Terraform `EXPIRES`. The external cleanup service uses the
 `fi.fdf.pilvi.expires` tag. The portal has no expiry scheduler. External
 cleanup may leave a stale preview entry that needs reconciliation.
+New main and PR previews use Let's Encrypt staging by default. Clear
+**Use Let's Encrypt staging** for clients that require publicly trusted certificates.
+The portal uses separate staging roots for health checks and admin enrollment.
+Browsers and devices do not trust staging certificates by default.
+
+For an upgrade, apply `db/008.sql` and `db/009.sql` in order. Update the runner and dispatcher
+before the web app. Existing previews keep production certificates.
+
+The workspace list shows the Azure Terraform job start time in UTC.
+A successful job end marks the VM provisioning time. If Azure omits the
+end time, the dispatcher records when it detects success. Refresh the list
+to see an error after 25 minutes of waiting for services. Health checks
+continue. Older previews can lack timestamps.
+
 Use **Destroy** when finished. [ORDER-Dev](https://order.dev.pvarki.fi)
 supports shared previews. Check the creator and preview name before confirming
 removal. All signed-in members can remove any active preview. The portal
@@ -87,7 +101,7 @@ runner grant for older deployments.
    subject for per-user limits. All signed-in Workspace users can see each
    active preview and request its removal when actions are enabled. The
    portal records the creator and first requester by verified email. Keep secrets out of Git, logs and Terraform inputs.
-2. Run `psql "$SETUP_URL" -v ON_ERROR_STOP=1 -f db/001.sql -f db/002.sql -f db/003.sql -f db/004.sql -f db/005.sql -f db/006.sql -f db/007.sql` once as the
+2. Run `psql "$SETUP_URL" -v ON_ERROR_STOP=1 -f db/001.sql -f db/002.sql -f db/003.sql -f db/004.sql -f db/005.sql -f db/006.sql -f db/007.sql -f db/008.sql -f db/009.sql` once as the
    schema owner on an empty database. Give separate login users membership
    in the two NOLOGIN roles. Set each app's own TLS-verified `DATABASE_URL`
    through a secret reference. Neither login should own tables or inherit

@@ -70,7 +70,7 @@ func testLostStart(t *testing.T, tip bool) {
 				code = 404
 			}
 		default:
-			b, _ := json.Marshal(map[string]any{"name": "deploy-123", "properties": map[string]any{"status": status, "template": template}})
+			b, _ := json.Marshal(map[string]any{"name": "deploy-123", "properties": map[string]any{"status": status, "startTime": "2026-12-20T10:18:02Z", "endTime": "2026-12-20T10:19:36Z", "template": template}})
 			body = string(b)
 		}
 		return &http.Response{StatusCode: code, Header: http.Header{"Etag": {"etag"}}, Body: io.NopCloser(strings.NewReader(body))}, nil
@@ -97,7 +97,7 @@ func testLostStart(t *testing.T, tip bool) {
 		t.Fatal(id, e, posts)
 	}
 	status = "Succeeded"
-	if s, e := a.Poll(ctx, q, "deploy-123"); s != status || e != nil {
+	if s, e := a.Poll(ctx, q, "deploy-123"); s.Status != status || s.StartTime == nil || s.EndTime == nil || e != nil {
 		t.Fatal(s, e)
 	}
 	template.Containers[0].Image = "other"

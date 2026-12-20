@@ -26,16 +26,16 @@ before attempting a full VM deployment.
 Tenant `292a87c5-55cf-4187-96c2-80c925155ac4`. Use explicit subscriptions.
 The CLI default was SOLUTION-Dev during verification.
 
-| Setting | Regular deployment | Island test |
-|---|---|---|
-| ACA host subscription | FDF-PVARKI-ORDER-Dev · `a20cc10d-ef06-4cbf-a7f4-0fdbd84f989e` | Same ORDER-Dev subscription |
-| Host resource group | Proposed `rg-pvarki-deployment-jobs`, West Europe | Existing `rg-island-ca-test`, Sweden Central |
-| Terraform target | FDF-PVARKI-SOLUTION-Dev · `3847d867-f225-4c32-9e3e-38573a7bc5fd` | ORDER-Dev, separate disposable resource group |
-| Proposed runner identity | `id-pvarki-deployment-dev` | `id-island-deployment-test` |
-| State account and container in ORDER-Dev | `arkitfstate/deliveries` in `FDF-PVARKI-ORDER-Dev-common` | `stislandtfce2ee1d5/tfstate` in `rg-island-ca-test` |
-| Operation ledger | Create `deployment-operations` in `arkitfstate` | Create `deployment-operations` in `stislandtfce2ee1d5` |
-| Runner image registry | `arkidevcr-f5eggaemh3b7fva6.azurecr.io` in SOLUTION-Dev | `acrislandcace2ee1d5.azurecr.io` in ORDER-Dev |
-| Instance DNS | Public `solution.dev.pvarki.fi` in `FDF-PVARKI-SOLUTION-static` | Private `private-island.opendefence.fi` in `rg-island-ca-test` |
+| Setting                                  | Regular deployment                                               | Island test                                                    |
+| ---------------------------------------- | ---------------------------------------------------------------- | -------------------------------------------------------------- |
+| ACA host subscription                    | FDF-PVARKI-ORDER-Dev · `a20cc10d-ef06-4cbf-a7f4-0fdbd84f989e`    | Same ORDER-Dev subscription                                    |
+| Host resource group                      | Proposed `rg-pvarki-deployment-jobs`, West Europe                | Existing `rg-island-ca-test`, Sweden Central                   |
+| Terraform target                         | FDF-PVARKI-SOLUTION-Dev · `3847d867-f225-4c32-9e3e-38573a7bc5fd` | ORDER-Dev, separate disposable resource group                  |
+| Proposed runner identity                 | `id-pvarki-deployment-dev`                                       | `id-island-deployment-test`                                    |
+| State account and container in ORDER-Dev | `arkitfstate/deliveries` in `FDF-PVARKI-ORDER-Dev-common`        | `stislandtfce2ee1d5/tfstate` in `rg-island-ca-test`            |
+| Operation ledger                         | Create `deployment-operations` in `arkitfstate`                  | Create `deployment-operations` in `stislandtfce2ee1d5`         |
+| Runner image registry                    | `arkidevcr-f5eggaemh3b7fva6.azurecr.io` in SOLUTION-Dev          | `acrislandcace2ee1d5.azurecr.io` in ORDER-Dev                  |
+| Instance DNS                             | Public `solution.dev.pvarki.fi` in `FDF-PVARKI-SOLUTION-static`  | Private `private-island.opendefence.fi` in `rg-island-ca-test` |
 
 Microsoft.App is registered in both subscriptions. ORDER-Dev reported 0 of 50
 managed environments in each proposed region. This is an environment count.
@@ -49,11 +49,11 @@ The Mac used the VPN route to the private DNS resolver at `172.16.2.164`.
 The storage and registry private endpoints were approved. Both services have
 public network access disabled. Storage also disables shared keys.
 
-| Host | Private IP observed | Result from the Mac |
-|---|---|---|
-| `acrislandcace2ee1d5.azurecr.io` | `172.16.2.70` | HTTPS returned the expected anonymous 401. Authenticated catalog listing returned 57 repositories. |
-| `acrislandcace2ee1d5.swedencentral.data.azurecr.io` | `172.16.2.69` | DNS verified. Layer download remains untested. |
-| `stislandtfce2ee1d5.blob.core.windows.net` | `172.16.2.71` | HTTPS reached the private IP. Entra Blob listing was denied. |
+| Host                                                | Private IP observed | Result from the Mac                                                                                |
+| --------------------------------------------------- | ------------------- | -------------------------------------------------------------------------------------------------- |
+| `acrislandcace2ee1d5.azurecr.io`                    | `172.16.2.70`       | HTTPS returned the expected anonymous 401. Authenticated catalog listing returned 57 repositories. |
+| `acrislandcace2ee1d5.swedencentral.data.azurecr.io` | `172.16.2.69`       | DNS verified. Layer download remains untested.                                                     |
+| `stislandtfce2ee1d5.blob.core.windows.net`          | `172.16.2.71`       | HTTPS reached the private IP. Entra Blob listing was denied.                                       |
 
 No obvious Limsakone runner repository appeared in the island catalog. The
 [image copy handoff](https://github.com/pvarki/terraform-static-infra/blob/0c3f8b92db9b57473b8b338d58c6f566e5ebd704/docs/azure_island_acr_image_copy_handoff.md)
@@ -98,19 +98,19 @@ make the grants below. Use each managed identity's **principal ID** for roles
 and its **resource ID** for attaching it to ACA. Create the identities and
 containers first. Grant job-scoped access after the job exists.
 
-| Principal | Grant | Scope |
-|---|---|---|
-| Each runner | Storage Blob Data Contributor | Its own state and ledger containers, one assignment on each |
-| Each runner | Reader | Its own job, to read and verify its execution |
-| Regular runner | Container Registry Repository Reader | `arkidevcr` uses ABAC. Restrict to the runner repositories where possible. |
-| Island runner | AcrPull | `acrislandcace2ee1d5` uses legacy permissions |
-| Each fixture runner | Contributor | Its own pre-created, disposable test resource group only |
-| Regular runner for full deployments | Contributor or equivalent custom role | SOLUTION-Dev subscription. The current roots create and delete resource groups and update shared DNS. Review before widening access. |
-| Regular runner for secret references | Secret Get | `pvarki-shared-kv001` uses access policies. Have the vault owner review vault-wide access or use a dedicated vault. |
-| Preview web app (`id-pvarki-preview-web`) | Read its login, session and GitHub credentials, pull its image | No job start, ledger, state or deployment access |
-| Preview dispatcher (`id-pvarki-preview-dispatcher`) or dedicated island test dispatcher | Container Apps Jobs Operator and Storage Blob Data Contributor | Its job and its ledger container respectively. Also grant access to its own verification credentials and image. |
-| Provisioning principal | Managed Identity Operator if assignment rights are missing | The identity attached to ACA |
-| Human tester, if needed | Storage Blob Data Reader for inspection, Contributor for Terraform or ledger writes | Only the relevant containers. The operator does not need state access to start a job. |
+| Principal                                                                               | Grant                                                                               | Scope                                                                                                                                |
+| --------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
+| Each runner                                                                             | Storage Blob Data Contributor                                                       | Its own state and ledger containers, one assignment on each                                                                          |
+| Each runner                                                                             | Reader                                                                              | Its own job, to read and verify its execution                                                                                        |
+| Regular runner                                                                          | Container Registry Repository Reader                                                | `arkidevcr` uses ABAC. Restrict to the runner repositories where possible.                                                           |
+| Island runner                                                                           | AcrPull                                                                             | `acrislandcace2ee1d5` uses legacy permissions                                                                                        |
+| Each fixture runner                                                                     | Contributor                                                                         | Its own pre-created, disposable test resource group only                                                                             |
+| Regular runner for full deployments                                                     | Contributor or equivalent custom role                                               | SOLUTION-Dev subscription. The current roots create and delete resource groups and update shared DNS. Review before widening access. |
+| Regular runner for secret references                                                    | Secret Get                                                                          | `pvarki-shared-kv001` uses access policies. Have the vault owner review vault-wide access or use a dedicated vault.                  |
+| Preview web app (`id-pvarki-preview-web`)                                               | Read its login, session and GitHub credentials, pull its image                      | No job start, ledger, state or deployment access                                                                                     |
+| Preview dispatcher (`id-pvarki-preview-dispatcher`) or dedicated island test dispatcher | Container Apps Jobs Operator and Storage Blob Data Contributor                      | Its job and its ledger container respectively. Also grant access to its own verification credentials and image.                      |
+| Provisioning principal                                                                  | Managed Identity Operator if assignment rights are missing                          | The identity attached to ACA                                                                                                         |
+| Human tester, if needed                                                                 | Storage Blob Data Reader for inspection, Contributor for Terraform or ledger writes | Only the relevant containers. The operator does not need state access to start a job.                                                |
 
 For a fixture that only uses local Terraform resources, skip target-resource
 permissions. For a real resource test, pre-register providers and disable
@@ -183,15 +183,15 @@ and [ACR managed identity roles](https://learn.microsoft.com/en-us/azure/contain
 The following configuration names belong to the existing store. Use the
 environment values as references for the Go dispatcher and runner.
 
-| Backend setting | Regular deployment | Island test |
-|---|---|---|
-| `TP_Deployment__JobId` | ORDER-Dev job resource ID | Island job resource ID in ORDER-Dev |
-| `TP_Deployment__SubscriptionId` | SOLUTION-Dev UUID | ORDER-Dev UUID |
-| `TP_Deployment__TenantId` | Tenant UUID above | Same |
-| `TP_Miniwerk__OperationStorageAccount` | `arkitfstate` | `stislandtfce2ee1d5` |
-| `TP_Miniwerk__OperationStorageContainer` | `deployment-operations` | `deployment-operations` in the other account |
-| `TP_Deployment__StateContainer` | `deliveries` | `tfstate` |
-| `TP_Miniwerk__DnsZone` | `solution.dev.pvarki.fi` | Private DNS support required before real orders |
+| Backend setting                          | Regular deployment        | Island test                                     |
+| ---------------------------------------- | ------------------------- | ----------------------------------------------- |
+| `TP_Deployment__JobId`                   | ORDER-Dev job resource ID | Island job resource ID in ORDER-Dev             |
+| `TP_Deployment__SubscriptionId`          | SOLUTION-Dev UUID         | ORDER-Dev UUID                                  |
+| `TP_Deployment__TenantId`                | Tenant UUID above         | Same                                            |
+| `TP_Miniwerk__OperationStorageAccount`   | `arkitfstate`             | `stislandtfce2ee1d5`                            |
+| `TP_Miniwerk__OperationStorageContainer` | `deployment-operations`   | `deployment-operations` in the other account    |
+| `TP_Deployment__StateContainer`          | `deliveries`              | `tfstate`                                       |
+| `TP_Miniwerk__DnsZone`                   | `solution.dev.pvarki.fi`  | Private DNS support required before real orders |
 
 For the existing store, keep `REAL_DISPATCH_ENABLED=false` until the test
 dispatcher passes. Configure `TP_Deployment__MiniwerkImage` and

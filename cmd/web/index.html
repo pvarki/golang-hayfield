@@ -13,7 +13,7 @@ input,section form{flex:1;min-width:0}button.secondary{color:#264c47;background:
 input[name=days]{width:6em}output{color:#456362;font-size:.9rem}
 .comment{flex-basis:100%;min-width:0}textarea{display:block;width:100%;resize:vertical;margin-top:4px}p.comment{white-space:pre-wrap;margin:0}
 </style>
-{{define "options"}}<label class="comment">Comment <small>(optional, visible to everyone in the workspace)</small><textarea name="comment" rows="3" maxlength="300">{{.Comment}}</textarea></label><label>Days <input type="number" name="days" min="1" step="1" placeholder="30" value="{{.Days}}"></label><output aria-live="polite"></output>{{end}}
+{{define "options"}}<label><input type="checkbox" name="le_staging" value="1"{{if not .Production}} checked{{end}}> Use Let's Encrypt staging</label><small>Browsers and devices do not trust staging certificates by default.</small><label class="comment">Comment <small>(optional, visible to everyone in the workspace)</small><textarea name="comment" rows="3" maxlength="300">{{.Comment}}</textarea></label><label>Days <input type="number" name="days" min="1" step="1" placeholder="30" value="{{.Days}}"></label><output aria-live="polite"></output>{{end}}
 <header><strong>OPENDEFENCE</strong>{{if and .Email (not .Code)}}<small>{{.Email}}</small><form method="post" action="/logout"><button class="secondary">Sign out</button></form>{{end}}</header>
 <main><h1>Platform previews</h1>
 {{if .Code}}<section><h2>First admin enrollment</h2><p>Use this one-time code on the preview. Keep it private.</p><strong>{{.Code}}</strong>
@@ -31,7 +31,10 @@ input[name=days]{width:6em}output{color:#456362;font-size:.9rem}
 {{with .Build}}<article><div><b>{{.Source}} · {{if .TIP}}TIP (online){{else}}{{.Version}}{{end}}</b><br><code>{{.SHA}}</code></div>
 {{if $.DeployEnabled}}<form action="/deploy" method="post"><input type="hidden" name="source" value="{{.Source}}"><input type="hidden" name="sha" value="{{.SHA}}"><input type="hidden" name="digest" value="{{.Digest}}">{{template "options" $}}<button>Deploy</button></form>{{end}}</article>{{end}}
 <h2>Workspace previews</h2>
-{{range .Items}}<article><div><b>{{.Name}}</b> · {{.Owner}}<br><b>{{.Source}}</b> · <code>{{.Revision}}</code><br>{{.State}}{{with .Expires}} · Expires {{.}} UTC{{end}}{{if .Stop}} · Stop requested{{with .StoppedBy}} by {{.}}{{end}}{{end}}<br><small>{{.Message}}</small></div>
+{{range .Items}}<article><div><b>{{.Name}}</b> · {{.Owner}}<br><b>{{.Source}}</b> · <code>{{.Revision}}</code><br>{{.State}} · Let's Encrypt {{if .Staging}}staging{{else}}production{{end}}{{with .Expires}} · Expires {{.}} UTC{{end}}{{if .Stop}} · Stop requested{{with .StoppedBy}} by {{.}}{{end}}{{end}}
+{{with .TFStarted}}<br><small>Terraform job started {{.}} UTC</small>{{end}}
+{{with .VMUp}}<br><small>VM provisioned {{.}} UTC</small>{{end}}
+{{if .ServiceTimeout}}<p role="alert">Error: Services have taken more than 25 minutes to start. Health checks continue.</p>{{else}}{{with .Message}}<br><small>{{.}}</small>{{end}}{{end}}</div>
 {{if and .CanEnroll $.DeployEnabled}}<form method="post" action="/enroll"><input type="hidden" name="id" value="{{.ID}}"><button>Get admin code</button></form>{{end}}
 {{if .URL}}<a href="{{.URL}}" target="_blank" rel="noopener">Open ↗</a>{{end}}
 {{if and $.DeployEnabled (not .Stop) (ne .State "Removed") (ne .State "Blocked")}}<details><summary>Destroy</summary><form method="post" action="/destroy"><input type="hidden" name="id" value="{{.ID}}"><button class="secondary">Destroy {{.Name}}</button></form></details>{{end}}

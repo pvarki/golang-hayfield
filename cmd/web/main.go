@@ -38,7 +38,7 @@ var page = template.Must(template.New("portal").Parse(html))
 
 type web struct {
 	deployEnabled bool
-	issue         func(context.Context, string, string, string) (string, error)
+	issue         func(context.Context, string, string, string, bool) (string, error)
 	db            *sql.DB
 	auth          oauth2.Config
 	verifier      *oidc.IDTokenVerifier
@@ -123,13 +123,16 @@ func expiryDate(now time.Time, raw string) (time.Time, bool) {
 }
 
 type item struct {
+	TFStarted, VMUp                                                   string
+	ServiceTimeout                                                    bool
 	Expires, Comment                                                  string
-	CanEnroll                                                         bool
+	CanEnroll, Staging                                                bool
 	ID, Name, Owner, StoppedBy, Source, Revision, State, Message, URL string
 	Stop                                                              bool
 }
 type view struct {
 	Days, Comment       string
+	Production          bool
 	Code, Link          string
 	DeployEnabled       bool
 	LoginOnly           bool
@@ -186,7 +189,8 @@ func (s web) portal(w http.ResponseWriter, r *http.Request) {
 				break
 			}
 			var id, version, pet, zone string
-			err := s.db.QueryRowContext(ctx, `SELECT id,enrollment_version,coalesce(pet_name,''),coalesce(dns_zone,'') FROM previews WHERE id::text=$1 AND owner_id=$2 AND state='Ready' AND NOT stop AND enrollment_version IS NOT NULL`, r.PostForm.Get("id"), owner).Scan(&id, &version, &pet, &zone)
+			var staging bool
+			err := s.db.QueryRowContext(ctx, `SELECT id,enrollment_version,le_staging,coalesce(pet_name,''),coalesce(dns_zone,'') FROM previews WHERE id::text=$1 AND owner_id=$2 AND state='Ready' AND NOT stop AND enrollment_version IS NOT NULL`, r.PostForm.Get("id"), owner).Scan(&id, &version, &staging, &pet, &zone)
 			if err == sql.ErrNoRows {
 				http.Error(w, "Enrollment unavailable", 403)
 				return
@@ -197,7 +201,7 @@ func (s web) portal(w http.ResponseWriter, r *http.Request) {
 			}
 			origin, _ := url.Parse(s.origin)
 			host := (job.Request{ID: id, PetName: pet, DNSZone: zone}).Host()
-			code, err := s.issue(ctx, host, version, origin.Hostname())
+			code, err := s.issue(ctx, host, version, origin.Hostname(), staging)
 			if err != nil {
 				http.Error(w, "Could not generate an admin code. Check preview health and retry.", 502)
 				return
@@ -212,7 +216,7 @@ func (s web) portal(w http.ResponseWriter, r *http.Request) {
 			return
 		case "/resolve", "/deploy":
 			for field, values := range r.PostForm {
-				option := r.URL.Path == "/deploy" && (field == "days" || field == "comment")
+				option := r.URL.Path == "/deploy" && (field == "le_staging" || field == "days" || field == "comment")
 				if len(values) != 1 || (!option && field != "source" && field != "sha" && field != "digest") {
 					http.Error(w, "Invalid submission", 400)
 					return
@@ -221,6 +225,11 @@ func (s web) portal(w http.ResponseWriter, r *http.Request) {
 			v.Comment = strings.TrimSpace(strings.ReplaceAll(r.PostForm.Get("comment"), "\r\n", "\n"))
 			if !utf8.ValidString(v.Comment) || strings.ContainsRune(v.Comment, 0) || utf8.RuneCountInString(v.Comment) > 300 {
 				http.Error(w, "Enter a comment of up to 300 characters.", 400)
+				return
+			}
+			v.Production = r.URL.Path == "/deploy" && !r.PostForm.Has("le_staging")
+			if r.PostForm.Has("le_staging") && r.PostForm.Get("le_staging") != "1" {
+				http.Error(w, "Invalid Let's Encrypt environment", 400)
 				return
 			}
 			v.Days = r.PostForm.Get("days")
@@ -240,7 +249,7 @@ func (s web) portal(w http.ResponseWriter, r *http.Request) {
 				v.Error = source.Changed.Error()
 				v.Build = &b
 			default:
-				if e = store.Submit(ctx, s.db, owner, v.Email, b, expires, v.Comment); e == store.ErrAlreadyActive {
+				if e = store.Submit(ctx, s.db, owner, v.Email, b, expires, v.Comment, !v.Production); e == store.ErrAlreadyActive {
 					v.Error = "You already have a deployment for this source. Your existing deployment is unchanged."
 				} else if e != nil {
 					unavailable(w)
@@ -269,7 +278,11 @@ func (s web) portal(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	rows, e := s.db.QueryContext(ctx, `SELECT id,source,left(revision,10),state,message,stop,
- coalesce(owner_email,'Unknown creator'),coalesce(stop_requested_by,''),coalesce(to_char(expires_on,'YYYY-MM-DD'),''), owner_id=$1 AND enrollment_version IS NOT NULL, coalesce(pet_name,''),coalesce(dns_zone,''),comment FROM previews
+ coalesce(owner_email,'Unknown creator'),coalesce(stop_requested_by,''),coalesce(to_char(expires_on,'YYYY-MM-DD'),''), owner_id=$1 AND enrollment_version IS NOT NULL, coalesce(pet_name,''),coalesce(dns_zone,''),comment,le_staging,
+ coalesce(to_char(tf_started_at AT TIME ZONE 'UTC','YYYY-MM-DD HH24:MI:SS'),''),
+ coalesce(to_char(vm_up_at AT TIME ZONE 'UTC','YYYY-MM-DD HH24:MI:SS'),''),
+ state='Starting' AND NOT stop AND vm_up_at IS NOT NULL AND vm_up_at < now() - interval '25 minutes'
+ FROM previews
  WHERE state!='Removed' OR (owner_id=$1 AND message!='')
  ORDER BY state='Removed',state='Queued',created DESC LIMIT 100`, owner)
 	if e != nil {
@@ -280,7 +293,7 @@ func (s web) portal(w http.ResponseWriter, r *http.Request) {
 	for rows.Next() {
 		var i item
 		var zone string
-		if rows.Scan(&i.ID, &i.Source, &i.Revision, &i.State, &i.Message, &i.Stop, &i.Owner, &i.StoppedBy, &i.Expires, &i.CanEnroll, &i.Name, &zone, &i.Comment) != nil {
+		if rows.Scan(&i.ID, &i.Source, &i.Revision, &i.State, &i.Message, &i.Stop, &i.Owner, &i.StoppedBy, &i.Expires, &i.CanEnroll, &i.Name, &zone, &i.Comment, &i.Staging, &i.TFStarted, &i.VMUp, &i.ServiceTimeout) != nil {
 			unavailable(w)
 			return
 		}
