@@ -138,10 +138,16 @@ func TestWorkspaceList(t *testing.T) {
 	s.origin = "https://order.dev.pvarki.fi"
 	s.resolve = func(context.Context, string) (source.Build, error) { return b, nil }
 	for _, tc := range []struct {
-		days []string
-		want int
-	}{{[]string{"-1"}, 400}, {[]string{"7", "8"}, 400}, {[]string{"7"}, 303}} {
-		form := url.Values{"source": {"main"}, "sha": {b.SHA}, "digest": {b.Digest}, "days": tc.days}
+		days, comment []string
+		want          int
+	}{
+		{[]string{"-1"}, nil, 400},
+		{[]string{"7", "8"}, nil, 400},
+		{nil, []string{"one", "two"}, 400},
+		{nil, []string{strings.Repeat("x", 301)}, 400},
+		{[]string{"7"}, []string{"  Demo\r\n<script>alert(1)</script>  "}, 303},
+	} {
+		form := url.Values{"source": {"main"}, "sha": {b.SHA}, "digest": {b.Digest}, "days": tc.days, "comment": tc.comment}
 		r = httptest.NewRequest("POST", "/deploy", strings.NewReader(form.Encode()))
 		r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 		r.Header.Set("Origin", s.origin)
@@ -151,6 +157,14 @@ func TestWorkspaceList(t *testing.T) {
 		if w.Code != tc.want {
 			t.Fatal(w.Code, w.Body.String())
 		}
+	}
+	r = httptest.NewRequest("GET", "/", nil)
+	r.AddCookie(&http.Cookie{Name: session, Value: "bob-session"})
+	w = httptest.NewRecorder()
+	s.handler().ServeHTTP(w, r)
+	body = w.Body.String()
+	if w.Code != 200 || !strings.Contains(body, `<textarea name="comment" rows="3"`) || !strings.Contains(body, "Demo\n&lt;script&gt;alert(1)&lt;/script&gt;") {
+		t.Fatal("missing comment field or escaped multiline comment", body)
 	}
 	var days int
 	if err = db.QueryRow("SELECT expires_on-(created AT TIME ZONE 'UTC')::date FROM previews WHERE owner_id='bob' AND dns_zone='solution.dev.pvarki.fi'").Scan(&days); err != nil || days != 7 {
@@ -211,5 +225,16 @@ func TestExpiryDate(t *testing.T) {
 		if ok != (want != "") || ok && d.Format(time.DateOnly) != want {
 			t.Errorf("%q: %v %v", raw, d, ok)
 		}
+	}
+}
+
+func TestPRCommentOnRevisionChange(t *testing.T) {
+	var body strings.Builder
+	v := view{Email: "bob@opendefence.fi", DeployEnabled: true, Build: &source.Build{TIP: true}, Comment: "Test PR\nSecond line"}
+	if err := page.Execute(&body, v); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(body.String(), `<textarea name="comment" rows="3"`) || !strings.Contains(body.String(), v.Comment+"</textarea>") {
+		t.Fatal("missing PR comment")
 	}
 }

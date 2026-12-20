@@ -7,12 +7,13 @@ header,article,form,section{display:flex;align-items:center;gap:12px;flex-wrap:w
 header{border-bottom:1px solid #c7d3ce;padding-bottom:18px}strong,article div{margin-right:auto}
 strong{letter-spacing:.13em}h1{font-size:clamp(2rem,6vw,3.8rem);line-height:1.04;letter-spacing:-.055em;margin:10vh 0 24px}
 h2{font-size:1.1rem;margin:42px 0 16px}article,section{background:white;border-radius:12px;margin:10px 0;padding:20px;overflow-wrap:anywhere}
-button,a,input{font:inherit;padding:10px 16px;border:1px solid #aeccc1;border-radius:8px}a,button{background:#005e50;color:white;cursor:pointer;text-decoration:none;font-weight:600}
+button,a,input,textarea{font:inherit;padding:10px 16px;border:1px solid #aeccc1;border-radius:8px}a,button{background:#005e50;color:white;cursor:pointer;text-decoration:none;font-weight:600}
 input,section form{flex:1;min-width:0}button.secondary{color:#264c47;background:transparent}small,code{color:#456362}code{overflow-wrap:anywhere}
 [role=alert]{color:#8f2d19}button:hover,a:hover{filter:brightness(.88)}
 input[name=days]{width:6em}output{color:#456362;font-size:.9rem}
+.comment{flex-basis:100%;min-width:0}textarea{display:block;width:100%;resize:vertical;margin-top:4px}p.comment{white-space:pre-wrap;margin:0}
 </style>
-{{define "expiry"}}<label>Days <input type="number" name="days" min="1" step="1" placeholder="30" value="{{.}}"></label><output aria-live="polite"></output>{{end}}
+{{define "options"}}<label class="comment">Comment <small>(optional, visible to everyone in the workspace)</small><textarea name="comment" rows="3" maxlength="300">{{.Comment}}</textarea></label><label>Days <input type="number" name="days" min="1" step="1" placeholder="30" value="{{.Days}}"></label><output aria-live="polite"></output>{{end}}
 <header><strong>OPENDEFENCE</strong>{{if and .Email (not .Code)}}<small>{{.Email}}</small><form method="post" action="/logout"><button class="secondary">Sign out</button></form>{{end}}</header>
 <main><h1>Platform previews</h1>
 {{if .Code}}<section><h2>First admin enrollment</h2><p>Use this one-time code on the preview. Keep it private.</p><strong>{{.Code}}</strong>
@@ -23,16 +24,17 @@ input[name=days]{width:6em}output{color:#456362;font-size:.9rem}
 {{if .DeployEnabled}}<script defer src="/expiry.js"></script><p>Days is optional. Leave it blank for 30 days. The expiry date is used for Azure cleanup.</p>{{end}}
 {{if not .DeployEnabled}}<p>Preview deployments are not enabled yet.</p>{{end}}
 {{with .Main}}<article><div><b>OpenDefence · main</b><br><small>v{{.Version}} · {{printf "%.10s" .SHA}}</small></div>
-{{if $.DeployEnabled}}<form action="/deploy" method="post"><input type="hidden" name="source" value="main"><input type="hidden" name="sha" value="{{.SHA}}"><input type="hidden" name="digest" value="{{.Digest}}">{{template "expiry" $.Days}}<button>Deploy main</button></form>{{end}}</article>{{end}}
+{{if $.DeployEnabled}}<form action="/deploy" method="post"><input type="hidden" name="source" value="main"><input type="hidden" name="sha" value="{{.SHA}}"><input type="hidden" name="digest" value="{{.Digest}}">{{template "options" $}}<button>Deploy main</button></form>{{end}}</article>{{end}}
 {{if .MainError}}<p role="alert">Main · {{.MainError}}</p>{{end}}
 <section><form action="/resolve" method="post"><input required type="url" aria-label="Platform pull request URL" placeholder="https://github.com/pvarki/opendefence-platform/pull/…" name="source" value="{{.Input}}"><button>Check PR</button></form></section>
 {{if .Error}}<p role="alert">{{.Error}}</p>{{end}}
 {{with .Build}}<article><div><b>{{.Source}} · {{if .TIP}}TIP (online){{else}}{{.Version}}{{end}}</b><br><code>{{.SHA}}</code></div>
-{{if $.DeployEnabled}}<form action="/deploy" method="post"><input type="hidden" name="source" value="{{.Source}}"><input type="hidden" name="sha" value="{{.SHA}}"><input type="hidden" name="digest" value="{{.Digest}}">{{template "expiry" $.Days}}<button>Deploy</button></form>{{end}}</article>{{end}}
+{{if $.DeployEnabled}}<form action="/deploy" method="post"><input type="hidden" name="source" value="{{.Source}}"><input type="hidden" name="sha" value="{{.SHA}}"><input type="hidden" name="digest" value="{{.Digest}}">{{template "options" $}}<button>Deploy</button></form>{{end}}</article>{{end}}
 <h2>Workspace previews</h2>
 {{range .Items}}<article><div><b>{{.Name}}</b> · {{.Owner}}<br><b>{{.Source}}</b> · <code>{{.Revision}}</code><br>{{.State}}{{with .Expires}} · Expires {{.}} UTC{{end}}{{if .Stop}} · Stop requested{{with .StoppedBy}} by {{.}}{{end}}{{end}}<br><small>{{.Message}}</small></div>
 {{if and .CanEnroll $.DeployEnabled}}<form method="post" action="/enroll"><input type="hidden" name="id" value="{{.ID}}"><button>Get admin code</button></form>{{end}}
 {{if .URL}}<a href="{{.URL}}" target="_blank" rel="noopener">Open ↗</a>{{end}}
-{{if and $.DeployEnabled (not .Stop) (ne .State "Removed") (ne .State "Blocked")}}<details><summary>Destroy</summary><form method="post" action="/destroy"><input type="hidden" name="id" value="{{.ID}}"><button class="secondary">Destroy {{.Name}}</button></form></details>{{end}}</article>
+{{if and $.DeployEnabled (not .Stop) (ne .State "Removed") (ne .State "Blocked")}}<details><summary>Destroy</summary><form method="post" action="/destroy"><input type="hidden" name="id" value="{{.ID}}"><button class="secondary">Destroy {{.Name}}</button></form></details>{{end}}
+{{with .Comment}}<p class="comment">{{.}}</p>{{end}}</article>
 {{else}}<p>No active previews.</p>{{end}}
 <a href="/">Refresh status</a>{{end}}</main></html>

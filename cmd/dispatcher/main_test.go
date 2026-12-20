@@ -53,7 +53,7 @@ func TestPostgresPreview(t *testing.T) {
 	remote := &cloud{}
 	w := worker{workerDB, target, func(context.Context, string) (source.Build, error) { return b, nil }, remote, func(context.Context, string) bool { return true }, func(context.Context) (string, string, error) { return strings.Repeat("a", 32), "public", nil }}
 	for range 2 {
-		if e := store.Submit(ctx, app, "alice", "alice@opendefence.fi", b, time.Date(2030, 1, 19, 23, 30, 0, 0, time.UTC)); e != nil {
+		if e := store.Submit(ctx, app, "alice", "alice@opendefence.fi", b, time.Date(2030, 1, 19, 23, 30, 0, 0, time.UTC), ""); e != nil {
 			t.Fatal(e)
 		}
 	}

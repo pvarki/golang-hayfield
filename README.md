@@ -87,7 +87,7 @@ runner grant for older deployments.
    subject for per-user limits. All signed-in Workspace users can see each
    active preview and request its removal when actions are enabled. The
    portal records the creator and first requester by verified email. Keep secrets out of Git, logs and Terraform inputs.
-2. Run `psql "$SETUP_URL" -v ON_ERROR_STOP=1 -f db/001.sql -f db/002.sql -f db/003.sql -f db/004.sql -f db/005.sql -f db/006.sql` once as the
+2. Run `psql "$SETUP_URL" -v ON_ERROR_STOP=1 -f db/001.sql -f db/002.sql -f db/003.sql -f db/004.sql -f db/005.sql -f db/006.sql -f db/007.sql` once as the
    schema owner on an empty database. Give separate login users membership
    in the two NOLOGIN roles. Set each app's own TLS-verified `DATABASE_URL`
    through a secret reference. Neither login should own tables or inherit
@@ -115,6 +115,12 @@ runner grant for older deployments.
    `arkidevcr-f5eggaemh3b7fva6.azurecr.io`. Set `DISPATCH_ENABLED=true`
    only after checking permissions and capacity. Set web `AZURE_CLIENT_ID` to its own managed
    identity client ID. One owner is limited to two active previews, ten globally.
+
+## Server comments
+
+Apply migration 007 before updating web. Main and PR deployments accept an
+optional comment of up to 300 characters. Everyone in the workspace can
+read it. Keep credentials out of comments. Existing servers start blank.
 
 ## Deployment names
 
