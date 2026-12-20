@@ -134,6 +134,8 @@ type view struct {
 }
 
 func (s web) portal(w http.ResponseWriter, r *http.Request) {
+	// no-referrer turns the Origin of browser form POSTs into null.
+	w.Header().Set("Referrer-Policy", "same-origin")
 	ctx := r.Context()
 	c, e := r.Cookie(session)
 	var owner string

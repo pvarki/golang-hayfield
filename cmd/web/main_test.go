@@ -36,12 +36,23 @@ func TestLoginAndOrigin(t *testing.T) {
 	if !strings.Contains(w.Body.String(), "Sign in with Google") {
 		t.Fatal(w.Body.String())
 	}
-	r = httptest.NewRequest("POST", "/deploy", nil)
-	r.Header.Set("Origin", "https://wrong.test")
-	w = httptest.NewRecorder()
-	s.handler().ServeHTTP(w, r)
-	if w.Code != 403 {
-		t.Fatal(w.Code)
+	if got := w.Header().Get("Referrer-Policy"); got != "same-origin" {
+		t.Fatalf("portal Referrer-Policy = %q", got)
+	}
+	for _, origin := range []string{"", "null", "https://wrong.test", s.origin} {
+		r = httptest.NewRequest("POST", "/logout", nil)
+		if origin != "" {
+			r.Header.Set("Origin", origin)
+		}
+		w = httptest.NewRecorder()
+		s.handler().ServeHTTP(w, r)
+		want := "Invalid origin"
+		if origin == s.origin {
+			want = "Sign in with"
+		}
+		if w.Code != http.StatusForbidden || !strings.HasPrefix(w.Body.String(), want) {
+			t.Errorf("origin %q: got %d %q", origin, w.Code, w.Body.String())
+		}
 	}
 }
 
