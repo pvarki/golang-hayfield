@@ -27,12 +27,25 @@ func testRequest() Request {
 }
 
 func TestLostStartClaimAndRecovery(t *testing.T) {
+	for _, tip := range []bool{false, true} {
+		testLostStart(t, tip)
+	}
+}
+func testLostStart(t *testing.T, tip bool) {
 	q := testRequest()
+	asset := "https://release-assets.githubusercontent.com/example?sig=temporary"
+	if tip {
+		q.Build.Source = "https://github.com/" + source.Repo + "/pull/174"
+		q.Build.Version = "0.0.0-pr.174." + q.Build.SHA
+		q.Build.TIP = true
+		q.Build.AssetID, q.Build.RunID = 0, 0
+		asset = "https://codeload.github.com/" + source.Repo + "/legacy.tar.gz/" + q.Build.SHA + "?token=temporary"
+	}
 	var blob string
 	posts := 0
 	status := "Running"
 	template := q.Template()
-	const asset = "https://release-assets.githubusercontent.com/example?sig=temporary"
+
 	a := Azure{AssetURL: func(context.Context, Request) (string, error) { return asset, nil }, cred: fakeToken{}, http: &http.Client{Transport: transport(func(r *http.Request) (*http.Response, error) {
 		code := 200
 		body := ""

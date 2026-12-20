@@ -27,7 +27,7 @@ input[name=days]{width:6em}output{color:#456362;font-size:.9rem}
 {{if .MainError}}<p role="alert">Main · {{.MainError}}</p>{{end}}
 <section><form action="/resolve" method="post"><input required type="url" aria-label="Platform pull request URL" placeholder="https://github.com/pvarki/opendefence-platform/pull/…" name="source" value="{{.Input}}"><button>Check PR</button></form></section>
 {{if .Error}}<p role="alert">{{.Error}}</p>{{end}}
-{{with .Build}}<article><div><b>{{.Source}} · {{.Version}}</b><br><code>{{.SHA}}</code></div>
+{{with .Build}}<article><div><b>{{.Source}} · {{if .TIP}}TIP (online){{else}}{{.Version}}{{end}}</b><br><code>{{.SHA}}</code></div>
 {{if $.DeployEnabled}}<form action="/deploy" method="post"><input type="hidden" name="source" value="{{.Source}}"><input type="hidden" name="sha" value="{{.SHA}}"><input type="hidden" name="digest" value="{{.Digest}}">{{template "expiry" $.Days}}<button>Deploy</button></form>{{end}}</article>{{end}}
 <h2>Workspace previews</h2>
 {{range .Items}}<article><div><b>{{.Name}}</b> · {{.Owner}}<br><b>{{.Source}}</b> · <code>{{.Revision}}</code><br>{{.State}}{{with .Expires}} · Expires {{.}} UTC{{end}}{{if .Stop}} · Stop requested{{with .StoppedBy}} by {{.}}{{end}}{{end}}<br><small>{{.Message}}</small></div>

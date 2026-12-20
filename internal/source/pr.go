@@ -2,8 +2,11 @@ package source
 
 import (
 	"context"
+	"crypto/sha256"
 	"errors"
 	"fmt"
+	"io"
+	"net/http"
 	"net/url"
 	"regexp"
 	"strconv"
@@ -14,7 +17,6 @@ const repoID = 1110870409
 const prefix = "https://github.com/" + Repo + "/pull/"
 
 var pullPath = regexp.MustCompile("^/" + Repo + "/pull/([1-9][0-9]{0,8})(/(files|commits))?/?$")
-var receipt = regexp.MustCompile("^Preview run ([1-9][0-9]{0,17})$")
 
 func Canonical(input string) (string, error) {
 	if input == "main" {
@@ -57,50 +59,36 @@ func (c *Client) preview(ctx context.Context, name string) (Build, error) {
 		return Build{}, errors.New("Only open, same-repository platform PRs can deploy")
 	}
 	head := pr.Head.SHA
-	label := "preview-pr-" + number + "-" + head
-	var publication struct {
-		Tag               string `json:"tag_name"`
-		Body              string
-		Draft, Prerelease bool
-		Assets            []asset
+	b := Build{Source: name, SHA: head, Version: version(number, head), TIP: true}
+	token, err := c.Token(ctx)
+	if err != nil {
+		return Build{}, Unavailable
 	}
-	if e = c.get(ctx, "/releases/tags/"+label, &publication); e != nil {
-		return Build{}, e
+	client := *c.HTTP
+	client.CheckRedirect = noRedirect
+	link, err := b.downloadURL(ctx, token, &client)
+	if err != nil {
+		return Build{}, err
 	}
-	match := receipt.FindStringSubmatch(strings.TrimSpace(publication.Body))
-	if publication.Draft || !publication.Prerelease || publication.Tag != label || match == nil {
-		return Build{}, Pending
+	// Hash exactly what the VM will download. Never send GitHub credentials to codeload.
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, link, nil)
+	if err != nil {
+		return Build{}, Unavailable
 	}
-	// Release notes are editable. Verify against the protected publisher's
-	// completed run and digest receipt rather than trusting the supplied run ID.
-	runID, _ := strconv.ParseInt(match[1], 10, 64)
-	var run struct {
-		ID                      int64
-		Title                   string `json:"display_title"`
-		Branch                  string `json:"head_branch"`
-		Event, Path, Conclusion string
+	r, err := client.Do(req)
+	if err != nil {
+		return Build{}, Unavailable
 	}
-	path := "/actions/runs/" + match[1]
-	if e = c.get(ctx, path, &run); e != nil {
-		return Build{}, e
+	defer r.Body.Close()
+	if r.StatusCode != http.StatusOK {
+		return Build{}, Unavailable
 	}
-	if run.ID != runID || run.Title != label || run.Branch != "main" || run.Event != "workflow_run" || run.Path != ".github/workflows/preview.yml" || run.Conclusion != "success" {
-		return Build{}, Pending
+	const limit = 64 << 20
+	h := sha256.New()
+	n, err := io.Copy(h, io.LimitReader(r.Body, limit+1))
+	if err != nil || n == 0 || n > limit {
+		return Build{}, Unavailable
 	}
-	b, e := selectAsset(Build{Source: name, SHA: head, Version: version(number, head), RunID: runID}, publication.Assets)
-	if e != nil {
-		return Build{}, e
-	}
-	var jobs struct {
-		Jobs []struct{ Name, Conclusion string }
-	}
-	if e = c.get(ctx, path+"/jobs", &jobs); e != nil {
-		return Build{}, e
-	}
-	for _, j := range jobs.Jobs {
-		if j.Name == fmt.Sprintf("Published %d %s", b.AssetID, b.Digest) && j.Conclusion == "success" {
-			return b, nil
-		}
-	}
-	return Build{}, Pending
+	b.Digest = fmt.Sprintf("sha256:%x", h.Sum(nil))
+	return b, nil
 }

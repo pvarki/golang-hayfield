@@ -15,6 +15,11 @@ variable "SIGNER" {
 
 locals {
   node_userdata = base64encode(templatefile("${path.module}/preview.tftpl", {
+    TIP                     = var.DEPLOYMENT_TYPE == "TIP"
+    HEAD_SHA                = var.DEPLOYMENT_TYPE == "TIP" ? regex("^[a-f0-9]{40}$", var.DEPLOYMENT_POINTER) : ""
+    YQ_VERSION              = var.YQ_VERSION
+    HELM_VERSION            = var.HELM_VERSION
+    TASK_VERSION            = var.TASK_VERSION
     DEPLOYMENT_DNS          = trimsuffix(azurerm_dns_a_record.node.fqdn, ".")
     K3S_VERSION             = var.K3S_VERSION
     PACKAGE_URL             = base64encode(var.PACKAGE_URL)
