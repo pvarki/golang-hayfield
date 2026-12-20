@@ -54,9 +54,9 @@ func TestPostgresPreview(t *testing.T) {
 	b := source.Build{Source: "main", SHA: strings.Repeat("a", 40), Version: "2026.12.6", Digest: "sha256:" + strings.Repeat("b", 64), RunID: 1, AssetID: 2}
 	target := job.Target{JobID: "/subscriptions/" + job.Order + "/resourceGroups/rg-test/providers/Microsoft.App/jobs/deploy", Image: "arkidevcr-f5eggaemh3b7fva6.azurecr.io/test@" + b.Digest, RunnerID: job.Order}
 	remote := &cloud{}
-	w := worker{workerDB, target, func(context.Context, string) (source.Build, error) { return b, nil }, remote, func(context.Context, string) bool { return true }, func(context.Context) (string, string, error) { return strings.Repeat("a", 32), "public", nil }}
+	w := worker{workerDB, target, func(context.Context, string) (source.Build, error) { return b, nil }, remote, func(_ context.Context, _ string, staging bool) bool { return staging }, func(context.Context) (string, string, error) { return strings.Repeat("a", 32), "public", nil }}
 	for _, want := range []error{nil, store.ErrAlreadyActive} {
-		if e := store.Submit(ctx, app, "alice", "alice@opendefence.fi", b, time.Date(2030, 1, 19, 23, 30, 0, 0, time.UTC), ""); e != want {
+		if e := store.Submit(ctx, app, "alice", "alice@opendefence.fi", b, time.Date(2030, 1, 19, 23, 30, 0, 0, time.UTC), "", true); e != want {
 			t.Fatal(e)
 		}
 	}
@@ -121,7 +121,7 @@ func TestPostgresPreview(t *testing.T) {
 	}
 	remote.pollErr = nil
 	check("Removed")
-	if len(remote.started) != 2 || !job.ValidPet(pet) || remote.started[0].Host() != pet+".solution.dev.pvarki.fi" || remote.started[1].Host() != remote.started[0].Host() || remote.started[0].Expires != "2030-01-19" || remote.started[1].Expires != "2030-01-19" || remote.started[0].Key() != remote.started[1].Key() || !remote.started[1].RequireChanges || remote.started[1].Target != target {
+	if len(remote.started) != 2 || !remote.started[0].LEStaging || !remote.started[1].LEStaging || !job.ValidPet(pet) || remote.started[0].Host() != pet+".solution.dev.pvarki.fi" || remote.started[1].Host() != remote.started[0].Host() || remote.started[0].Expires != "2030-01-19" || remote.started[1].Expires != "2030-01-19" || remote.started[0].Key() != remote.started[1].Key() || !remote.started[1].RequireChanges || remote.started[1].Target != target {
 		t.Fatal(remote.started)
 	}
 }

@@ -21,6 +21,7 @@ locals {
     HELM_VERSION            = var.HELM_VERSION
     TASK_VERSION            = var.TASK_VERSION
     DEPLOYMENT_DNS          = trimsuffix(azurerm_dns_a_record.node.fqdn, ".")
+    LETSENCRYPT_ENVIRONMENT = var.LETSENCRYPT_ENVIRONMENT
     K3S_VERSION             = var.K3S_VERSION
     PACKAGE_URL             = base64encode(var.PACKAGE_URL)
     PACKAGE_SHA             = var.PACKAGE_SHA

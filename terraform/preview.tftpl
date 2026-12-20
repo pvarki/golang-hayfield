@@ -54,5 +54,5 @@ tar xzf archive --strip-components=1 --no-same-owner -C src
 mv src/zarf-package-opendefence-cloud-amd64-0.0.0-tip.${HEAD_SHA}.tar.zst package.tar.zst
 %{ endif ~}
 ./zarf package deploy package.tar.zst --connected --confirm \
- --set-variables OPENDEFENCE_HOST=${DEPLOYMENT_DNS},LETSENCRYPT_ENVIRONMENT=production,UI_THEME=fdf,EXTERNAL_JWT_PUBKEY_B64=${EXTERNAL_JWT_PUBKEY_B64}
+ --set-variables OPENDEFENCE_HOST=${DEPLOYMENT_DNS},LETSENCRYPT_ENVIRONMENT=${LETSENCRYPT_ENVIRONMENT},UI_THEME=fdf,EXTERNAL_JWT_PUBKEY_B64=${EXTERNAL_JWT_PUBKEY_B64}
 k3s kubectl rollout status deployment/rmapi -n opendefence-system --timeout=600s

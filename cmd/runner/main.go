@@ -104,6 +104,9 @@ func execute(ctx context.Context) error {
 		}
 		env = append(env, "TF_VAR_EXTERNAL_JWT_PUBKEY_B64="+q.EnrollmentKey)
 	}
+	if q.LEStaging {
+		env = append(env, "TF_VAR_LETSENCRYPT_ENVIRONMENT=staging")
+	}
 	if q.Expires != "" {
 		env = append(env, "TF_VAR_EXPIRES="+q.Expires)
 	}
