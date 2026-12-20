@@ -18,10 +18,8 @@ data "azurerm_resource_group" "cluster" {
 TF
 for file in providers variables vm vnet; do
   git -C "$src" show "$rev:$file.tf" | sed '
-    /resource "azurerm_network_security_rule" "ssh" {/,/^}/d
     s/azurerm_resource_group.cluster/data.azurerm_resource_group.cluster/g
     s/resource_provider_registrations = "legacy"/resource_provider_registrations = "none"/
-    s/for_each = local.public_ingress/for_each = { for k, v in local.public_ingress : k => v if startswith(k, "traefik_") }/
     /"fi.fdf.pilvi.expires" : local.expires/i\
     "limsakone-preview" = "true"
     /create_option.*= "Empty"/a\
