@@ -115,7 +115,7 @@
         <h3>{{.Name}}</h3>
         <span class="state" data-state="{{.State}}">{{.State}}</span>
       </div>
-      <div class="meta">{{template "source" .Source}}<code>{{.Revision}}</code><span>{{.Owner}}</span></div>
+      <div class="meta">{{template "source" .Source}}<code>{{.Revision}}</code>{{with .Infra}}<span>Terraform PR #{{.}}</span>{{end}}<span>{{.Owner}}</span></div>
       {{with .Comment}}<p class="comment">{{.}}</p>{{end}}
       <div class="meta">
         <span>Let's Encrypt {{if .Staging}}staging{{else}}production{{end}}</span>
@@ -167,6 +167,19 @@
 {{end}}
 
 {{define "options"}}
+  {{if .InfraUnavailable}}
+  <small>Terraform PRs are unavailable. The default infrastructure is still available.</small>
+  {{else if .Infrastructure}}
+  <label>Infrastructure
+    <select name="infra">
+      <option value="">Default</option>
+      {{range $pin, $label := .Infrastructure}}
+      <option value="{{$pin}}"{{if eq $.Infra $pin}} selected{{end}}>{{$label}}</option>
+      {{end}}
+    </select>
+    <small>Open PRs in terraform-k8s-deployment. The selected code runs with the Azure job identity.</small>
+  </label>
+  {{end}}
   <label class="staging">
     <input type="checkbox" name="le_staging" value="1"{{if not .Production}} checked{{end}}>
     Use Let's Encrypt staging

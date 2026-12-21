@@ -45,23 +45,38 @@ func (b Build) Valid() bool {
 }
 
 type Client struct {
-	Token func(context.Context) (string, error)
-	HTTP  *http.Client
+	Token, TerraformToken func(context.Context) (string, error)
+	HTTP                  *http.Client
 }
 
 func New() (*Client, error) {
-	token, err := appToken()
+	token, err := appToken(Repo)
 	if err != nil {
 		return nil, err
 	}
-	return &Client{token, &http.Client{Timeout: 12 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}}, nil
+	tf, err := appToken(TerraformRepo)
+	if err != nil {
+		return nil, err
+	}
+	return &Client{Token: token, TerraformToken: tf, HTTP: &http.Client{Timeout: 12 * time.Second, CheckRedirect: noRedirect}}, nil
 }
 func (c *Client) get(ctx context.Context, path string, out any) error {
-	token, e := c.Token(ctx)
-	if e != nil {
+	return c.getRepo(ctx, Repo, path, out)
+}
+
+func (c *Client) token(ctx context.Context, repo string) (string, error) {
+	if repo == TerraformRepo {
+		return c.TerraformToken(ctx)
+	}
+	return c.Token(ctx)
+}
+
+func (c *Client) getRepo(ctx context.Context, repo, path string, out any) error {
+	token, e := c.token(ctx, repo)
+	if e != nil || token == "" {
 		return Unavailable
 	}
-	req, e := http.NewRequestWithContext(ctx, "GET", "https://api.github.com/repos/"+Repo+path, nil)
+	req, e := http.NewRequestWithContext(ctx, "GET", "https://api.github.com/repos/"+repo+path, nil)
 	if e != nil {
 		return Unavailable
 	}
@@ -177,9 +192,13 @@ func (b Build) AcceptsURL(raw string) bool {
 		return false
 	}
 	if b.TIP {
-		return u.Host == "codeload.github.com" && u.EscapedPath() == "/"+Repo+"/legacy.tar.gz/"+b.SHA
+		return archiveURL(u, Repo, b.SHA)
 	}
 	return u.Host == "release-assets.githubusercontent.com"
+}
+
+func archiveURL(u *url.URL, repo, rev string) bool {
+	return u.Scheme == "https" && u.User == nil && u.Fragment == "" && u.Host == "codeload.github.com" && u.EscapedPath() == "/"+repo+"/legacy.tar.gz/"+rev
 }
 
 func (b Build) DownloadURL(ctx context.Context, token string) (string, error) {
@@ -197,22 +216,30 @@ func (b Build) downloadURL(ctx context.Context, token string, client *http.Clien
 	if b.TIP {
 		path = "/tarball/" + b.SHA
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, "https://api.github.com/repos/"+Repo+path, nil)
-	if err != nil {
+	u, err := redirect(ctx, client, token, Repo, path, !b.TIP)
+	if err != nil || !b.AcceptsURL(u.String()) {
 		return "", Unavailable
 	}
-	if !b.TIP {
+	return u.String(), nil
+}
+
+func redirect(ctx context.Context, client *http.Client, token, repo, path string, asset bool) (*url.URL, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, "https://api.github.com/repos/"+repo+path, nil)
+	if err != nil {
+		return nil, Unavailable
+	}
+	if asset {
 		req.Header.Set("Accept", "application/octet-stream")
 	}
 	req.Header.Set("Authorization", "Bearer "+token)
 	r, err := client.Do(req)
 	if err != nil {
-		return "", Unavailable
+		return nil, Unavailable
 	}
 	defer r.Body.Close()
 	u, err := r.Location()
-	if err != nil || r.StatusCode != http.StatusFound || !b.AcceptsURL(u.String()) {
-		return "", Unavailable
+	if err != nil || r.StatusCode != http.StatusFound {
+		return nil, Unavailable
 	}
-	return u.String(), nil
+	return u, nil
 }

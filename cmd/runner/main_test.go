@@ -4,6 +4,7 @@ import (
 	"errors"
 	"github.com/pvarki/golang-hayfield/internal/job"
 	"github.com/pvarki/golang-hayfield/internal/source"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -13,7 +14,7 @@ func TestDestroy(t *testing.T) {
 	var steps []string
 	e := terraform(q, "planfile", func(code int, args ...string) error {
 		steps = append(steps, args[0])
-		if args[0] == "init" && !strings.HasSuffix(args[len(args)-1], "rg-k8s-preview/instance-"+job.Order+".tfstate") {
+		if args[0] == "init" && (!slices.Contains(args, "-get=false") || !slices.Contains(args, "-lockfile=readonly") || !strings.HasSuffix(args[len(args)-1], "rg-k8s-preview/instance-"+job.Order+".tfstate")) {
 			t.Fatal(args)
 		}
 		if args[0] == "plan" && code == 2 && strings.Join(args[3:], " ") == "-destroy -detailed-exitcode" {

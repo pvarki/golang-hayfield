@@ -128,10 +128,10 @@ button:hover, .actions a:hover, .quiet:hover { background: #3a4b5a; }
 .version { justify-content: space-between; }
 .revision { margin-top: 16px; }
 .setup code { color: var(--muted); }
-.setup form { display: grid; gap: 18px; }
+.setup form { display: grid; grid-template-columns: minmax(0, 1fr); gap: 18px; }
 .check { margin-top: -12px; gap: 8px; }
 .check button { flex-shrink: 0; min-height: 42px; }
-input:not([type=checkbox],[type=radio]), textarea {
+input:not([type=checkbox],[type=radio]), select, textarea {
   min-width: 0;
   width: 100%;
   min-height: 42px;
@@ -142,6 +142,7 @@ input:not([type=checkbox],[type=radio]), textarea {
   color: inherit;
   font: inherit;
 }
+select { margin: 6px 0 3px; }
 textarea { display: block; resize: vertical; margin: 6px 0 3px; }
 .staging {
   display: grid;

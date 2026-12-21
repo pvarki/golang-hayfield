@@ -9,6 +9,7 @@ import (
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore"
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore/policy"
 	"github.com/Azure/azure-sdk-for-go/sdk/azidentity"
+	"github.com/pvarki/golang-hayfield/internal/tfroot"
 	"io"
 	"net/http"
 	"reflect"
@@ -81,8 +82,13 @@ func (a *Azure) call(ctx context.Context, method, url string, data any, etag str
 	return r, nil
 }
 
+type Inputs struct {
+	URL   string       `json:",omitempty"`
+	Files tfroot.Files `json:",omitempty"`
+}
+
 type record struct {
-	URL         string `json:",omitempty"`
+	Inputs
 	Digest, Run string
 	Claimed     bool
 }
@@ -107,7 +113,7 @@ func (a *Azure) read(ctx context.Context, q Request) (record, string, error) {
 		return v, "", fmt.Errorf("read ledger: %d", r.StatusCode)
 	}
 	tag := r.Header.Get("ETag")
-	if tag == "" || json.NewDecoder(io.LimitReader(r.Body, 4096)).Decode(&v) != nil {
+	if tag == "" || json.NewDecoder(io.LimitReader(r.Body, 1<<20)).Decode(&v) != nil {
 		return record{}, "", errors.New("incomplete ledger response")
 	}
 	if v.Digest != q.Hash() || v.Claimed && v.Run == "" {
@@ -179,14 +185,14 @@ func (a *Azure) execution(ctx context.Context, q Request, id string) (Execution,
 // Start consumes a single permanent POST permission. On an ambiguous response
 // the runner can bind itself. Never issue another start for that operation.
 func (a *Azure) Start(ctx context.Context, q Request) (string, error) {
-	if !q.Valid() {
+	if !q.Valid() || !q.matchesFiles(q.Files) {
 		return "", Conflict
 	}
 	v, _, e := a.read(ctx, q)
 	if !errors.Is(e, missing) {
 		return v.Run, e
 	}
-	next := record{Digest: q.Hash()}
+	next := record{Digest: q.Hash(), Inputs: Inputs{Files: q.Files}}
 	if !q.Destroy {
 		if a.AssetURL == nil {
 			return "", Conflict
@@ -222,8 +228,8 @@ func (a *Azure) Start(ctx context.Context, q Request) (string, error) {
 	v, _, e = a.read(ctx, q)
 	return v.Run, e
 }
-func (a *Azure) bind(ctx context.Context, q Request, id string, asset *string) error {
-	claim := asset != nil
+func (a *Azure) bind(ctx context.Context, q Request, id string, inputs *Inputs) error {
+	claim := inputs != nil
 	for range 3 {
 		v, tag, e := a.read(ctx, q)
 		if e != nil {
@@ -237,12 +243,12 @@ func (a *Azure) bind(ctx context.Context, q Request, id string, asset *string) e
 		}
 		v.Run = id
 		v.Claimed = claim
-		if claim && !q.Destroy {
-			if !q.Build.AcceptsURL(v.URL) {
+		if claim {
+			if !q.matchesFiles(v.Files) || (!q.Destroy && !q.Build.AcceptsURL(v.URL)) || (q.Destroy && v.URL != "") {
 				return Conflict
 			}
-			*asset = v.URL
-			v.URL = ""
+			*inputs = v.Inputs
+			v.Inputs = Inputs{}
 		}
 		ok, e := a.write(ctx, q, v, tag)
 		if e != nil {
@@ -254,22 +260,22 @@ func (a *Azure) bind(ctx context.Context, q Request, id string, asset *string) e
 	}
 	return errors.New("ledger changed during binding")
 }
-func (a *Azure) Claim(ctx context.Context, q Request, id string) (string, error) {
+func (a *Azure) Claim(ctx context.Context, q Request, id string) (Inputs, error) {
 	if !q.Valid() {
-		return "", Conflict
+		return Inputs{}, Conflict
 	}
 	run, e := a.execution(ctx, q, id)
 	if e != nil {
-		return "", e
+		return Inputs{}, e
 	}
 	if run.Status != "Running" && run.Status != "Processing" {
-		return "", Conflict
+		return Inputs{}, Conflict
 	}
-	var asset string
-	if err := a.bind(ctx, q, id, &asset); err != nil {
-		return "", err
+	var inputs Inputs
+	if err := a.bind(ctx, q, id, &inputs); err != nil {
+		return Inputs{}, err
 	}
-	return asset, nil
+	return inputs, nil
 }
 func (a *Azure) Poll(ctx context.Context, q Request, id string) (Execution, error) {
 	if !q.Valid() {

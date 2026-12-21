@@ -19,7 +19,7 @@ variables {
 run "default_expiry" {
   command = plan
   assert {
-    condition     = keys(azurerm_network_security_rule.public) == keys(local.public_ingress) && contains(azurerm_network_security_rule.public["tak"].destination_port_ranges, "8443") && contains(azurerm_network_security_rule.ssh.destination_port_ranges, "22") && length(azurerm_network_security_rule.admin) == 0
+    condition     = keys(azurerm_network_security_rule.public) == keys(local.public_ingress) && contains(azurerm_network_security_rule.public["tak"].destination_port_ranges, "8443") && contains(one(flatten([azurerm_network_security_rule.ssh])).destination_port_ranges, "22") && length(azurerm_network_security_rule.admin) == 0
     error_message = "Keep upstream public services and SSH without opening the Kubernetes API by default."
   }
   assert {
@@ -36,7 +36,7 @@ run "explicit_expiry" {
   assert {
     condition = alltrue([for r in concat([
       azurerm_linux_virtual_machine.node,
-      azurerm_managed_disk.node,
+      one(flatten([azurerm_managed_disk.node])),
       azurerm_network_interface.node,
       azurerm_public_ip.node,
       azurerm_virtual_network.cluster,

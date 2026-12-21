@@ -15,6 +15,7 @@ import (
 	"github.com/pvarki/golang-hayfield/internal/job"
 	"github.com/pvarki/golang-hayfield/internal/source"
 	"github.com/pvarki/golang-hayfield/internal/store"
+	"github.com/pvarki/golang-hayfield/internal/tfroot"
 )
 
 type executor interface {
@@ -22,12 +23,13 @@ type executor interface {
 	Poll(context.Context, job.Request, string) (job.Execution, error)
 }
 type worker struct {
-	db       *sql.DB
-	target   job.Target
-	resolve  func(context.Context, string) (source.Build, error)
-	azure    executor
-	health   func(context.Context, string, bool) bool
-	allocate func(context.Context) (string, string, error)
+	db        *sql.DB
+	target    job.Target
+	resolve   func(context.Context, string) (source.Build, error)
+	terraform func(context.Context, string) (tfroot.Files, error)
+	azure     executor
+	health    func(context.Context, string, bool) bool
+	allocate  func(context.Context) (string, string, error)
 }
 
 func healthy(ctx context.Context, name string, staging bool) bool {
@@ -64,11 +66,11 @@ func (w worker) step(ctx context.Context) error {
 		return e
 	}
 	defer tx.Rollback()
-	var id, input, sha, digest, state, expires, pet, zone string
+	var id, input, sha, digest, state, expires, pet, zone, infra string
 	var stop, deployed, staging bool
-	e = tx.QueryRowContext(ctx, `SELECT id,source,revision,digest,state,stop,deployed,coalesce(to_char(expires_on,'YYYY-MM-DD'),''),coalesce(pet_name,''),coalesce(dns_zone,''),le_staging FROM previews
+	e = tx.QueryRowContext(ctx, `SELECT id,source,revision,digest,state,stop,deployed,coalesce(to_char(expires_on,'YYYY-MM-DD'),''),coalesce(pet_name,''),coalesce(dns_zone,''),le_staging,coalesce(infra_pin,'') FROM previews
  WHERE due<=now() AND (state IN ('Queued','Creating','Starting','Removing') OR (stop AND state IN ('Ready','Failed')))
- ORDER BY due,created LIMIT 1 FOR UPDATE SKIP LOCKED`).Scan(&id, &input, &sha, &digest, &state, &stop, &deployed, &expires, &pet, &zone, &staging)
+ ORDER BY due,created LIMIT 1 FOR UPDATE SKIP LOCKED`).Scan(&id, &input, &sha, &digest, &state, &stop, &deployed, &expires, &pet, &zone, &staging, &infra)
 	if e != nil {
 		return e
 	}
@@ -89,6 +91,19 @@ func (w worker) step(ctx context.Context) error {
 		if stop {
 			return save("Removed", "", 0)
 		}
+		var files tfroot.Files
+		if infra != "" {
+			files, e = w.terraform(ctx, infra)
+			if errors.Is(e, source.Unavailable) {
+				return save(state, "Terraform PR unavailable. Retrying.", 30)
+			}
+			if errors.Is(e, tfroot.ErrRoot) {
+				return save("Removed", e.Error(), 0)
+			}
+			if e != nil || !files.Valid() {
+				return save("Removed", "Terraform PR closed, changed or from a fork. Choose another revision.", 0)
+			}
+		}
 		b, e := w.resolve(ctx, input)
 		if e != nil {
 			if errors.Is(e, source.Unavailable) {
@@ -106,7 +121,7 @@ func (w worker) step(ctx context.Context) error {
 		if _, e = tx.ExecContext(ctx, "UPDATE previews SET enrollment_version=$2 WHERE id=$1", id, version); e != nil {
 			return e
 		}
-		q := job.Request{Target: w.target, Build: b, ID: id, Expires: expires, LEStaging: staging, EnrollmentKey: public, PetName: pet, DNSZone: zone}
+		q := job.Request{Target: w.target, InfraPin: infra, InfraDigest: files.Digest(), Files: files, Build: b, ID: id, Expires: expires, LEStaging: staging, EnrollmentKey: public, PetName: pet, DNSZone: zone}
 		if !q.Valid() {
 			return job.Conflict
 		}
@@ -125,7 +140,7 @@ func (w worker) step(ctx context.Context) error {
 		return e
 	}
 	var q job.Request
-	if json.Unmarshal(raw, &q) != nil || !q.Valid() || q.ID != id || q.PetName != pet || q.DNSZone != zone || q.LEStaging != staging || q.Expires != expires || q.Destroy != destroy || q.Build.SHA != sha || q.Build.Digest != digest || q.Build.Source != input {
+	if json.Unmarshal(raw, &q) != nil || !q.Valid() || q.InfraPin != infra || q.Files.Digest() != q.InfraDigest || q.ID != id || q.PetName != pet || q.DNSZone != zone || q.LEStaging != staging || q.Expires != expires || q.Destroy != destroy || q.Build.SHA != sha || q.Build.Digest != digest || q.Build.Source != input {
 		return save("Blocked", "Saved request mismatch", 0)
 	}
 	if stop && !destroy && state != "Creating" {
@@ -210,7 +225,7 @@ func main() {
 	if err != nil {
 		log.Fatal("invalid enrollment vault configuration")
 	}
-	w := worker{db, target, gh.Resolve, a, healthy, vault.Allocate}
+	w := worker{db, target, gh.Resolve, gh.TerraformFiles, a, healthy, vault.Allocate}
 	if os.Getenv("DISPATCH_ENABLED") != "true" {
 		log.Fatal("set DISPATCH_ENABLED=true to start dispatch")
 	}

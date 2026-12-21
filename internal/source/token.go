@@ -22,7 +22,7 @@ import (
 )
 
 // Use separate installation credentials for the web app and dispatcher.
-func appToken() (func(context.Context) (string, error), error) {
+func appToken(repository string) (func(context.Context) (string, error), error) {
 	id, err := strconv.ParseInt(os.Getenv("GITHUB_APP_ID"), 10, 64)
 	installation, e := strconv.ParseInt(os.Getenv("GITHUB_INSTALLATION_ID"), 10, 64)
 	block, _ := pem.Decode([]byte(os.Getenv("GITHUB_APP_KEY")))
@@ -37,6 +37,12 @@ func appToken() (func(context.Context) (string, error), error) {
 	if key == nil {
 		return nil, errors.New("expected RSA app key")
 	}
+	_, name, _ := strings.Cut(repository, "/")
+	permissions := map[string]string{"contents": "read", "pull_requests": "read"}
+	if repository == Repo {
+		permissions["actions"] = "read"
+	}
+	scope, _ := json.Marshal(map[string]any{"repositories": []string{name}, "permissions": permissions})
 	var mu sync.Mutex
 	var saved struct {
 		Token   string
@@ -57,7 +63,7 @@ func appToken() (func(context.Context) (string, error), error) {
 			return "", e
 		}
 		// #nosec G704 -- The only interpolated URL field is a positive int64 installation ID.
-		req, _ := http.NewRequestWithContext(ctx, "POST", fmt.Sprintf("https://api.github.com/app/installations/%d/access_tokens", installation), strings.NewReader(`{"repositories":["opendefence-platform"],"permissions":{"contents":"read","actions":"read","pull_requests":"read"}}`))
+		req, _ := http.NewRequestWithContext(ctx, "POST", fmt.Sprintf("https://api.github.com/app/installations/%d/access_tokens", installation), strings.NewReader(string(scope)))
 		req.Header.Set("Authorization", "Bearer "+msg+"."+enc(sig))
 		req.Header.Set("Content-Type", "application/json")
 		// #nosec G704 -- The GitHub API host is fixed and redirects are disabled.

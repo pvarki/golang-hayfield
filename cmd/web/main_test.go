@@ -154,6 +154,7 @@ func TestWorkspaceList(t *testing.T) {
 		t.Fatal(err)
 	}
 	s := web{db: db, deployEnabled: true, resolve: func(context.Context, string) (source.Build, error) { return source.Build{}, source.Pending }}
+	s.terraform = func(context.Context) (map[string]string, error) { return nil, source.Unavailable }
 	r := httptest.NewRequest("GET", "/", nil)
 	r.AddCookie(&http.Cookie{Name: session, Value: "bob-session"})
 	w := httptest.NewRecorder()
@@ -183,9 +184,13 @@ func TestWorkspaceList(t *testing.T) {
 	}
 
 	b := source.Build{Source: "main", SHA: strings.Repeat("a", 40), Version: "2026.12.6", Digest: "sha256:" + strings.Repeat("b", 64), RunID: 1, AssetID: 2}
+	pin := "48@" + b.SHA
+	s.terraform = func(context.Context) (map[string]string, error) {
+		return map[string]string{pin: "#48 · aaaaaaaaaa · Example PR"}, nil
+	}
 	s.origin = "https://hayfield.dev.pvarki.fi"
 	s.resolve = func(context.Context, string) (source.Build, error) { return b, nil }
-	r = httptest.NewRequest("POST", "/deploy", strings.NewReader("source=main&sha=stale&days=7"))
+	r = httptest.NewRequest("POST", "/deploy", strings.NewReader("source=main&sha=stale&days=7&infra="+pin))
 	r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	r.Header.Set("Origin", s.origin)
 	r.AddCookie(&http.Cookie{Name: session, Value: "bob-session"})
@@ -193,7 +198,7 @@ func TestWorkspaceList(t *testing.T) {
 	s.handler().ServeHTTP(w, r)
 	body = w.Body.String()
 	if !strings.Contains(body, source.Changed.Error()) || !strings.Contains(body, `id="main" checked`) ||
-		!strings.Contains(body, `value="7"`) || strings.Contains(body, `value="1" checked`) || strings.Contains(body, "Deploy PR") {
+		!strings.Contains(body, `value="`+pin+`" selected`) || !strings.Contains(body, `value="7"`) || strings.Contains(body, `value="1" checked`) || strings.Contains(body, "Deploy PR") {
 		t.Fatal("stale main must keep the selection and options for review", body)
 	}
 	for _, tc := range []struct {
@@ -206,7 +211,7 @@ func TestWorkspaceList(t *testing.T) {
 		{nil, []string{strings.Repeat("x", 301)}, 400},
 		{[]string{"7"}, []string{"  Demo\r\n<script>alert(1)</script>  "}, 303},
 	} {
-		form := url.Values{"source": {"main"}, "sha": {b.SHA}, "digest": {b.Digest}, "le_staging": {"1"}, "days": tc.days, "comment": tc.comment}
+		form := url.Values{"source": {"main"}, "sha": {b.SHA}, "digest": {b.Digest}, "le_staging": {"1"}, "days": tc.days, "comment": tc.comment, "infra": {pin}}
 		r = httptest.NewRequest("POST", "/deploy", strings.NewReader(form.Encode()))
 		r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 		r.Header.Set("Origin", s.origin)
@@ -222,12 +227,21 @@ func TestWorkspaceList(t *testing.T) {
 	w = httptest.NewRecorder()
 	s.handler().ServeHTTP(w, r)
 	body = w.Body.String()
-	if w.Code != 200 || !strings.Contains(body, `<textarea name="comment" rows="3"`) || !strings.Contains(body, "Demo\n&lt;script&gt;alert(1)&lt;/script&gt;") {
+	if w.Code != 200 || !strings.Contains(body, "Terraform PR #"+pin) || !strings.Contains(body, `<textarea name="comment" rows="3"`) || !strings.Contains(body, "Demo\n&lt;script&gt;alert(1)&lt;/script&gt;") {
 		t.Fatal("missing comment field or escaped multiline comment", body)
 	}
 	var days int
 	if err = db.QueryRow("SELECT expires_on-(created AT TIME ZONE 'UTC')::date FROM previews WHERE owner_id='bob' AND le_staging AND dns_zone='solution.dev.pvarki.fi'").Scan(&days); err != nil || days != 7 {
 		t.Fatal(days, err)
+	}
+	r = httptest.NewRequest("POST", "/deploy", strings.NewReader("source=main&infra=49@"+b.SHA))
+	r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	r.Header.Set("Origin", s.origin)
+	r.AddCookie(&http.Cookie{Name: session, Value: "bob-session"})
+	w = httptest.NewRecorder()
+	s.handler().ServeHTTP(w, r)
+	if w.Code != 400 {
+		t.Fatal("accepted unknown infrastructure", w.Code)
 	}
 	// An unchecked box is absent from the submitted form.
 	form := url.Values{"source": {"main"}, "sha": {b.SHA}, "digest": {b.Digest}}

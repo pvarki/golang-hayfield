@@ -51,6 +51,7 @@ type web struct {
 	auth          oauth2.Config
 	verifier      *oidc.IDTokenVerifier
 	resolve       func(context.Context, string) (source.Build, error)
+	terraform     func(context.Context) (map[string]string, error)
 	origin        string
 }
 type account struct {
@@ -131,6 +132,7 @@ func expiryDate(now time.Time, raw string) (time.Time, bool) {
 }
 
 type item struct {
+	Infra                                                             string
 	TFStarted, VMUp                                                   string
 	ServiceTimeout                                                    bool
 	Expires, Comment                                                  string
@@ -140,6 +142,9 @@ type item struct {
 }
 
 type view struct {
+	Infra               string
+	InfraUnavailable    bool
+	Infrastructure      map[string]string
 	Days, Comment       string
 	Production          bool
 	Code, Link          string
@@ -172,6 +177,10 @@ func (s web) portal(w http.ResponseWriter, r *http.Request) {
 		}
 		page.Execute(w, view{})
 		return
+	}
+	if s.deployEnabled && (r.Method == "GET" || r.URL.Path == "/deploy" || r.URL.Path == "/resolve") {
+		v.Infrastructure, e = s.terraform(ctx)
+		v.InfraUnavailable = e != nil
 	}
 	if r.Method == "POST" {
 		if r.ParseForm() != nil {
@@ -225,11 +234,20 @@ func (s web) portal(w http.ResponseWriter, r *http.Request) {
 			return
 		case "/resolve", "/deploy":
 			for field, values := range r.PostForm {
-				option := r.URL.Path == "/deploy" && (field == "le_staging" || field == "days" || field == "comment")
+				option := r.URL.Path == "/deploy" && (field == "le_staging" || field == "days" || field == "comment" || field == "infra")
 				if len(values) != 1 || (!option && field != "source" && field != "sha" && field != "digest") {
 					http.Error(w, "Invalid submission", 400)
 					return
 				}
+			}
+			v.Infra = r.PostForm.Get("infra")
+			if v.Infra != "" && v.InfraUnavailable {
+				unavailable(w)
+				return
+			}
+			if v.Infra != "" && v.Infrastructure[v.Infra] == "" {
+				http.Error(w, "Terraform PR missing, changed or from a fork. Reload to see open PRs.", 400)
+				return
 			}
 			v.Comment = strings.TrimSpace(strings.ReplaceAll(r.PostForm.Get("comment"), "\r\n", "\n"))
 			if !utf8.ValidString(v.Comment) || strings.ContainsRune(v.Comment, 0) || utf8.RuneCountInString(v.Comment) > 300 {
@@ -262,7 +280,7 @@ func (s web) portal(w http.ResponseWriter, r *http.Request) {
 					v.Build = &b
 				}
 			default:
-				if e = store.Submit(ctx, s.db, owner, v.Email, b, expires, v.Comment, !v.Production); e != nil {
+				if e = store.Submit(ctx, s.db, owner, v.Email, b, expires, v.Comment, !v.Production, v.Infra); e != nil {
 					unavailable(w)
 					return
 				}
@@ -288,7 +306,7 @@ func (s web) portal(w http.ResponseWriter, r *http.Request) {
 			v.Main = &b
 		}
 	}
-	rows, e := s.db.QueryContext(ctx, `SELECT id,source,left(revision,10),state,message,stop,
+	rows, e := s.db.QueryContext(ctx, `SELECT id,source,left(revision,10),coalesce(infra_pin,''),state,message,stop,
  coalesce(owner_email,'Unknown creator'),coalesce(stop_requested_by,''),coalesce(to_char(expires_on,'YYYY-MM-DD'),''), owner_id=$1 AND enrollment_version IS NOT NULL, coalesce(pet_name,''),coalesce(dns_zone,''),comment,le_staging,
  coalesce(to_char(tf_started_at AT TIME ZONE 'UTC','YYYY-MM-DD HH24:MI:SS'),''),
  coalesce(to_char(vm_up_at AT TIME ZONE 'UTC','YYYY-MM-DD HH24:MI:SS'),''),
@@ -304,7 +322,7 @@ func (s web) portal(w http.ResponseWriter, r *http.Request) {
 	for rows.Next() {
 		var i item
 		var zone string
-		if rows.Scan(&i.ID, &i.Source, &i.Revision, &i.State, &i.Message, &i.Stop, &i.Owner, &i.StoppedBy, &i.Expires, &i.CanEnroll, &i.Name, &zone, &i.Comment, &i.Staging, &i.TFStarted, &i.VMUp, &i.ServiceTimeout) != nil {
+		if rows.Scan(&i.ID, &i.Source, &i.Revision, &i.Infra, &i.State, &i.Message, &i.Stop, &i.Owner, &i.StoppedBy, &i.Expires, &i.CanEnroll, &i.Name, &zone, &i.Comment, &i.Staging, &i.TFStarted, &i.VMUp, &i.ServiceTimeout) != nil {
 			unavailable(w)
 			return
 		}
@@ -397,6 +415,7 @@ func main() {
 			log.Fatal(err)
 		}
 		s.resolve = gh.Resolve
+		s.terraform = gh.TerraformPRs
 		s.deployEnabled = os.Getenv("DEPLOY_ENABLED") == "true"
 		if s.deployEnabled {
 			vault, err := enrollment.New(os.Getenv("AZURE_CLIENT_ID"))

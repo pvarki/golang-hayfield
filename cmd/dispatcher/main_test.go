@@ -6,6 +6,7 @@ import (
 	"github.com/pvarki/golang-hayfield/internal/job"
 	"github.com/pvarki/golang-hayfield/internal/source"
 	"github.com/pvarki/golang-hayfield/internal/store"
+	"github.com/pvarki/golang-hayfield/internal/tfroot"
 	"os"
 	"strings"
 	"testing"
@@ -55,9 +56,17 @@ func TestPostgresPreview(t *testing.T) {
 	}
 	b := source.Build{Source: "main", SHA: strings.Repeat("a", 40), Version: "2026.12.6", Digest: "sha256:" + strings.Repeat("b", 64), RunID: 1, AssetID: 2}
 	target := job.Target{JobID: "/subscriptions/" + job.Order + "/resourceGroups/rg-test/providers/Microsoft.App/jobs/deploy", Image: "arkidevcr-f5eggaemh3b7fva6.azurecr.io/test@" + b.Digest, RunnerID: job.Order}
+	pin := "48@" + b.SHA
+	files := tfroot.Files{"providers.tf": []byte("providers"), "variables.tf": []byte("vars"), "vm.tf": []byte("vm"), "vnet.tf": []byte("vnet")}
+	terraform := func(_ context.Context, selected string) (tfroot.Files, error) {
+		if selected != pin {
+			t.Fatal(selected)
+		}
+		return files, nil
+	}
 	remote := &cloud{}
-	w := worker{workerDB, target, func(context.Context, string) (source.Build, error) { return b, nil }, remote, func(_ context.Context, _ string, staging bool) bool { return staging }, func(context.Context) (string, string, error) { return strings.Repeat("a", 32), "public", nil }}
-	if e := store.Submit(ctx, app, "alice", "alice@opendefence.fi", b, time.Date(2030, 1, 19, 23, 30, 0, 0, time.UTC), "", true); e != nil {
+	w := worker{workerDB, target, func(context.Context, string) (source.Build, error) { return b, nil }, terraform, remote, func(_ context.Context, _ string, staging bool) bool { return staging }, func(context.Context) (string, string, error) { return strings.Repeat("a", 32), "public", nil }}
+	if e := store.Submit(ctx, app, "alice", "alice@opendefence.fi", b, time.Date(2030, 1, 19, 23, 30, 0, 0, time.UTC), "", true, pin); e != nil {
 		t.Fatal(e)
 	}
 	var id, pet string
@@ -107,6 +116,7 @@ func TestPostgresPreview(t *testing.T) {
 	saved := w
 	w.target = job.Target{}
 	w.resolve = nil
+	w.terraform = nil
 	if e := store.Stop(ctx, app, "alice@opendefence.fi", id); e != nil {
 		t.Fatal(e)
 	}
@@ -126,17 +136,32 @@ func TestPostgresPreview(t *testing.T) {
 	}
 	remote.pollErr = nil
 	check("Removed")
-	if len(remote.started) != 2 || !remote.started[0].LEStaging || !remote.started[1].LEStaging || !job.ValidPet(pet) || remote.started[0].Host() != pet+".solution.dev.pvarki.fi" || remote.started[1].Host() != remote.started[0].Host() || remote.started[0].Expires != "2030-01-19" || remote.started[1].Expires != "2030-01-19" || remote.started[0].Key() != remote.started[1].Key() || !remote.started[1].RequireChanges || remote.started[1].Target != target {
+	if len(remote.started) != 2 || !remote.started[0].LEStaging || !remote.started[1].LEStaging || !job.ValidPet(pet) || remote.started[0].Host() != pet+".solution.dev.pvarki.fi" || remote.started[1].Host() != remote.started[0].Host() || remote.started[0].Expires != "2030-01-19" || remote.started[1].Expires != "2030-01-19" || remote.started[0].Key() != remote.started[1].Key() || !remote.started[1].RequireChanges || remote.started[0].Target != target || remote.started[1].Target != remote.started[0].Target {
 		t.Fatal(remote.started)
 	}
 
-	// Exceed both former quotas with the same owner and PR head.
+	for _, q := range remote.started {
+		if q.InfraPin != pin || q.InfraDigest != files.Digest() || q.Files.Digest() != q.InfraDigest {
+			t.Fatal("lost pinned Terraform files")
+		}
+	}
+	if err := store.Submit(ctx, app, "alice", "alice@opendefence.fi", b, time.Now(), "", true, pin); err != nil {
+		t.Fatal(err)
+	}
+	if err := app.QueryRow("SELECT id FROM previews WHERE state='Queued'").Scan(&id); err != nil {
+		t.Fatal(err)
+	}
 	w = saved
+	w.terraform = func(context.Context, string) (tfroot.Files, error) { return nil, source.Changed }
+	check("Removed")
+	w.terraform = nil
+
+	// Exceed both former quotas with the same owner and PR head.
 	b = source.Build{Source: "https://github.com/" + source.Repo + "/pull/174", SHA: b.SHA, Version: "0.0.0-pr.174." + b.SHA, Digest: b.Digest, TIP: true}
 	remote.started = nil
 	w.allocate = func(context.Context) (string, string, error) { return strings.ReplaceAll(id, "-", ""), "public", nil }
 	for range 11 {
-		if err := store.Submit(ctx, app, "alice", "alice@opendefence.fi", b, time.Now().AddDate(0, 0, 1), "", true); err != nil {
+		if err := store.Submit(ctx, app, "alice", "alice@opendefence.fi", b, time.Now().AddDate(0, 0, 1), "", true, ""); err != nil {
 			t.Fatal(err)
 		}
 		if err := app.QueryRow("SELECT id FROM previews WHERE owner_id='alice' AND state='Queued'").Scan(&id); err != nil {
@@ -148,7 +173,7 @@ func TestPostgresPreview(t *testing.T) {
 		check("Ready")
 	}
 	first, other := remote.started[0], remote.started[1]
-	if first.Host() == other.Host() || first.Key() == other.Key() || first.Build != other.Build {
+	if first.InfraPin != "" || first.Files != nil || first.Target != target || first.Host() == other.Host() || first.Key() == other.Key() || first.Build != other.Build {
 		t.Fatal("PR previews must have independent hosts and state for the same build")
 	}
 	id = first.ID

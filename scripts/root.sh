@@ -1,8 +1,20 @@
 #!/usr/bin/env bash
-# Assemble the reviewed infrastructure only. Never accept a revision from a preview.
+# Assemble the default runner or reproduce a same-repository PR locally.
 set -euo pipefail
 src=${1:-../terraform-k8s-deployment}
-rev=$(<scripts/terraform-k8s-deployment.rev)
+default=$(<scripts/terraform-k8s-deployment.rev)
+rev=$default
+if (( $# > 1 )); then
+  [[ $# == 2 && $2 =~ ^([1-9][0-9]{0,8})@([0-9a-f]{40})$ ]] || {
+    echo 'Expected PR_NUMBER@HEAD_SHA' >&2
+    exit 1
+  }
+  pr=${BASH_REMATCH[1]}
+  rev=${BASH_REMATCH[2]}
+  head=$(gh pr view "$pr" --repo github.com/pvarki/terraform-k8s-deployment \
+    --json state,isCrossRepository,headRefOid --jq 'select(.state == "OPEN" and .isCrossRepository == false) | .headRefOid')
+  [[ $head == "$rev" ]] || { echo 'Expected an open same-repository PR at the selected commit.' >&2; exit 1; }
+fi
 dest=build/root
 mkdir -p build
 mkdir "$dest" || { echo 'Choose a clean build directory first.' >&2; exit 1; }
@@ -16,14 +28,7 @@ data "azurerm_resource_group" "cluster" {
   name = "rg-k8s-preview-limsakone"
 }
 TF
-for file in providers variables vm vnet; do
-  git -C "$src" show "$rev:$file.tf" | sed '
-    s/azurerm_resource_group.cluster/data.azurerm_resource_group.cluster/g
-    s/resource_provider_registrations = "legacy"/resource_provider_registrations = "none"/
-    /"fi.fdf.pilvi.expires" : local.expires/i\
-    "limsakone-preview" = "true"
-    /create_option.*= "Empty"/a\
-  tags = { "fi.fdf.pilvi.expires" = local.expires, "limsakone-preview" = "true" }
-  ' > "$dest/$file.tf"
-done
 cp terraform/expiry.tftest.hcl terraform/preview.tf terraform/preview.tftpl terraform/.terraform.lock.hcl "$dest/"
+cat terraform/.terraform.lock.hcl terraform/talos/.terraform.lock.hcl > "$dest/talos.lock.hcl"
+git -C "$src" show "$default:variables.tf" > "$dest/variables.tf"
+git -C "$src" archive --prefix=deployment/ "$rev" -- '*.tf' | go run ./cmd/root
