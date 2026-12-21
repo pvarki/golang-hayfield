@@ -93,6 +93,10 @@ jobs:
           path: build/terraform-k8s-deployment
           ssh-key: ${{ secrets.TERRAFORM_K8S_DEPLOYMENT_SSH_KEY }}
           persist-credentials: false
+      - uses: actions/setup-go@v6
+        if: matrix.target == 'runner'
+        with:
+          go-version-file: go.mod
       - name: Assemble Terraform root
         if: matrix.target == 'runner'
         run: scripts/root.sh build/terraform-k8s-deployment

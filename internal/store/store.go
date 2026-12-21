@@ -26,7 +26,7 @@ func Open() (*sql.DB, error) {
 	return db, db.Ping()
 }
 
-func Submit(ctx context.Context, db *sql.DB, owner, email string, b source.Build, expires time.Time, comment string, staging bool) error {
+func Submit(ctx context.Context, db *sql.DB, owner, email string, b source.Build, expires time.Time, comment string, staging bool, infra string) error {
 	if expires.IsZero() || email == "" || !b.Valid() {
 		return errors.New("invalid build")
 	}
@@ -35,8 +35,8 @@ func Submit(ctx context.Context, db *sql.DB, owner, email string, b source.Build
 		if !job.ValidPet(name) {
 			continue
 		}
-		_, err := db.ExecContext(ctx, `INSERT INTO previews(owner_id,owner_email,source,revision,digest,expires_on,pet_name,dns_zone,comment,le_staging)
- VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`, owner, email, b.Source, b.SHA, b.Digest, expires.UTC(), name, job.Zone, comment, staging)
+		_, err := db.ExecContext(ctx, `INSERT INTO previews(owner_id,owner_email,source,revision,digest,expires_on,pet_name,dns_zone,comment,le_staging,infra_pin)
+ VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,nullif($11,''))`, owner, email, b.Source, b.SHA, b.Digest, expires.UTC(), name, job.Zone, comment, staging, infra)
 		var conflict *pgconn.PgError
 		if errors.As(err, &conflict) && conflict.Code == "23505" && conflict.ConstraintName == "previews_pet_name_key" {
 			continue

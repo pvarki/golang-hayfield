@@ -27,13 +27,20 @@ FROM portal AS dispatcher
 COPY --from=compile /out/dispatcher /dispatcher
 ENTRYPOINT ["/dispatcher"]
 
+FROM hashicorp/terraform:1.16.7 AS talos
+WORKDIR /cache
+COPY terraform/talos/ ./
+RUN terraform init -backend=false -input=false -lockfile=readonly
+
 FROM hashicorp/terraform:1.16.7 AS providers
 WORKDIR /deployment
 COPY build/root/ ./
-RUN terraform init -backend=false -input=false -lockfile=readonly && terraform validate && terraform test && mv .terraform/providers /providers && rm -r .terraform expiry.tftest.hcl && mkdir /scratch && chmod 1777 /scratch
+RUN terraform init -backend=false -input=false -lockfile=readonly && terraform validate && terraform test && mv .terraform/providers /providers && rm expiry.tftest.hcl && mkdir /scratch && chmod 1777 /scratch
 FROM base AS runner
 COPY --from=providers /bin/terraform /usr/local/bin/terraform
 COPY --from=providers /providers /providers
+COPY --from=talos /cache/.terraform/providers /providers
+COPY --from=talos --chown=65532:65532 /cache/.terraform/modules /deployment/.terraform/modules
 COPY --from=providers --chown=65532:65532 /deployment /deployment
 COPY --from=providers --chown=65532:65532 /scratch /tmp
 COPY --from=compile /out/runner /runner

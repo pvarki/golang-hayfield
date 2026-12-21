@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"github.com/pvarki/golang-hayfield/internal/source"
+	"github.com/pvarki/golang-hayfield/internal/tfroot"
 	"regexp"
 	"strings"
 	"time"
@@ -23,6 +24,7 @@ const (
 	Prefix     = "rg-k8s-preview"
 )
 
+var infraDigest = regexp.MustCompile("^[a-f0-9]{64}$")
 var uuid = regexp.MustCompile("^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$")
 var pet = regexp.MustCompile("^[a-z]{1,15}-[a-z]{1,15}$")
 var jobPath = regexp.MustCompile("^/subscriptions/" + Order + "/resourceGroups/[a-zA-Z0-9_-]+/providers/Microsoft[.]App/jobs/[a-z][a-z0-9-]{0,31}$")
@@ -42,14 +44,25 @@ type Request struct {
 	ID             string
 	Destroy        bool
 	RequireChanges bool
-	LEStaging      bool   `json:",omitempty"`
-	Expires        string `json:",omitempty"`
-	EnrollmentKey  string `json:",omitempty"`
-	PetName        string `json:",omitempty"`
-	DNSZone        string `json:",omitempty"`
+	LEStaging      bool         `json:",omitempty"`
+	Expires        string       `json:",omitempty"`
+	EnrollmentKey  string       `json:",omitempty"`
+	PetName        string       `json:",omitempty"`
+	DNSZone        string       `json:",omitempty"`
+	InfraPin       string       `json:",omitempty"`
+	InfraDigest    string       `json:",omitempty"`
+	Files          tfroot.Files `json:",omitempty"`
 }
 
 func (q Request) Valid() bool {
+	if q.InfraPin != "" || q.InfraDigest != "" {
+		if !source.ValidPin(q.InfraPin) || !infraDigest.MatchString(q.InfraDigest) {
+			return false
+		}
+	}
+	if q.Files != nil && !q.matchesFiles(q.Files) {
+		return false
+	}
 	if q.DNSZone != "" && (q.DNSZone != Zone || q.PetName == "") {
 		return false
 	}
@@ -63,6 +76,13 @@ func (q Request) Valid() bool {
 	}
 	return q.Target.Valid() && q.Build.Valid() && ValidID(q.ID) && (!q.RequireChanges || q.Destroy)
 }
+func (q Request) matchesFiles(files tfroot.Files) bool {
+	if q.InfraPin == "" {
+		return files == nil
+	}
+	return files.Valid() && files.Digest() == q.InfraDigest
+}
+
 func ValidPet(name string) bool {
 	return pet.MatchString(name) && !strings.HasSuffix(name, "-kid") && !strings.HasPrefix(name, "prv-")
 }
@@ -114,6 +134,8 @@ type Template struct {
 }
 
 func (q Request) Template() Template {
+	// Bind private Terraform source by digest. Only the runner claims the files.
+	q.Files = nil
 	raw, _ := json.Marshal(q)
 	env := []Env{{Name: "PREVIEW_REQUEST", Value: string(raw)}}
 	// #nosec G101 -- The literal names an ACA secret reference for the SSH public key.

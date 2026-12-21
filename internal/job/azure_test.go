@@ -7,6 +7,7 @@ import (
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore"
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore/policy"
 	"github.com/pvarki/golang-hayfield/internal/source"
+	"github.com/pvarki/golang-hayfield/internal/tfroot"
 	"io"
 	"net/http"
 	"strings"
@@ -35,6 +36,9 @@ func testLostStart(t *testing.T, tip bool) {
 	q := testRequest()
 	asset := "https://release-assets.githubusercontent.com/example?sig=temporary"
 	if tip {
+		q.InfraPin = "48@" + q.Build.SHA
+		q.Files = tfroot.Files{"providers.tf": []byte("provider"), "variables.tf": []byte("vars"), "vm.tf": []byte("vm"), "vnet.tf": []byte("network")}
+		q.InfraDigest = q.Files.Digest()
 		q.Build.Source = "https://github.com/" + source.Repo + "/pull/174"
 		q.Build.Version = "0.0.0-pr.174." + q.Build.SHA
 		q.Build.TIP = true
@@ -87,7 +91,25 @@ func testLostStart(t *testing.T, tip bool) {
 		t.Fatal("unclaimed success")
 	}
 	status = "Running"
-	if url, e := a.Claim(ctx, q, "deploy-123"); e != nil || url != asset || strings.Contains(blob, "temporary") {
+	var runner Request
+	if err := json.Unmarshal([]byte(template.Containers[0].Env[0].Value), &runner); err != nil || runner.Files != nil || runner.Hash() != q.Hash() {
+		t.Fatal("invalid job template", err)
+	}
+	if tip {
+		var changed record
+		if err := json.Unmarshal([]byte(blob), &changed); err != nil {
+			t.Fatal(err)
+		}
+		changed.Files["vm.tf"] = []byte("tampered")
+		valid := blob
+		raw, _ := json.Marshal(changed)
+		blob = string(raw)
+		if _, err := a.Claim(ctx, runner, "deploy-123"); !errors.Is(err, Conflict) {
+			t.Fatal("claimed modified files", err)
+		}
+		blob = valid
+	}
+	if inputs, e := a.Claim(ctx, runner, "deploy-123"); e != nil || inputs.URL != asset || inputs.Files.Digest() != q.InfraDigest || strings.Contains(blob, "temporary") || strings.Contains(blob, "vm.tf") {
 		t.Fatal(e)
 	}
 	if _, e := a.Claim(ctx, q, "deploy-123"); !errors.Is(e, Conflict) {

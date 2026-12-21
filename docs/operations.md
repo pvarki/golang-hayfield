@@ -11,6 +11,17 @@ is still building, wait for it to finish. For a pull request, the preview VM
 builds the selected commit from source. Only deploy changes you trust.
 The build runs as root on the VM. Hayfield rejects pull requests from forks.
 
+To test infrastructure changes, choose an open
+[terraform-k8s-deployment PR](https://github.com/pvarki/terraform-k8s-deployment/pulls)
+under **Infrastructure**. You can pair it with either platform source.
+Drafts are welcome. No PR approval or per-PR runner build is required.
+Only branches in that repository are eligible. Check the commit carefully
+because the selected Terraform runs with the Azure job identity.
+
+**Default** uses the infrastructure bundled with the runner. If the PR head
+moves or the PR closes before dispatch, reload and select a current revision.
+Once dispatched, the preview keeps the same files for creation and removal.
+
 Each deployment creates a separate preview. Use a comment to tell previews
 of the same commit apart. Everyone in the workspace can read comments.
 Keep credentials out of them.
@@ -69,6 +80,40 @@ scripts/root.sh ../terraform-k8s-deployment
 for target in web dispatcher runner; do
   docker buildx build --platform linux/amd64 --load --target "$target" -t "preview-$target:local" .
 done
+```
+
+## Enable Terraform PRs
+
+Apply migrations through `db/011.sql`. Upgrade the runner and all dispatchers
+before rolling out the web UI. Older dispatchers ignore the infrastructure
+choice. Grant the web and dispatcher GitHub App installations read access to
+`pvarki/terraform-k8s-deployment` (pull requests and contents). Missing access
+hides the PR choices and leaves the default infrastructure available.
+
+Treat write access to that repository as permission to supply Terraform to
+the preview job. The web app lists open heads and checks the submitted pin.
+The dispatcher independently checks the base and head repository IDs, PR
+number, state and commit, then saves the selected files in the operation.
+Only the pin and digest go into the job template. The runner claims and
+verifies the files through the existing reservation on create and destroy.
+
+Hayfield keeps its resource group, expiry and platform bootstrap. The PR
+supplies top-level Terraform files except `main.tf`, `outputs.tf` and
+`userdata.tf`. The runner uses its bundled providers and modules, including
+the pinned Talos module. New dependencies need a runner update. The Talos
+branch defaults to Ubuntu/k3s. Selecting that branch alone does not supply
+a Talos gallery image, admin CIDRs or a Talos workload installer.
+
+To check a PR without Azure, set `PR` to its number and `SHA` to its full
+head commit. Use a clean build directory for the optional local render.
+
+```sh
+HAYFIELD_TEST_GITHUB_TOKEN="$(gh auth token)" HAYFIELD_TEST_TERRAFORM_PIN="$PR@$SHA" \
+  go test -count=1 -run TestLiveTerraformPR ./internal/source
+git -C ../terraform-k8s-deployment fetch origin "refs/pull/$PR/head"
+scripts/root.sh ../terraform-k8s-deployment "$PR@$SHA"
+terraform -chdir=build/root init -backend=false -lockfile=readonly
+terraform -chdir=build/root test
 ```
 
 ## Recover a preview

@@ -46,7 +46,7 @@ func terraform(q job.Request, plan string, run command) error {
 	if !q.Valid() {
 		return job.Conflict
 	}
-	if e := run(0, "init", "-input=false", "-lockfile=readonly", "-plugin-dir=/providers", "-backend-config=storage_account_name="+job.Account, "-backend-config=container_name="+job.State, "-backend-config=key="+q.Key()); e != nil {
+	if e := run(0, "init", "-input=false", "-get=false", "-lockfile=readonly", "-plugin-dir=/providers", "-backend-config=storage_account_name="+job.Account, "-backend-config=container_name="+job.State, "-backend-config=key="+q.Key()); e != nil {
 		return e
 	}
 	args := []string{"plan", "-input=false", "-out=" + plan}
@@ -72,9 +72,14 @@ func execute(ctx context.Context) error {
 	if e != nil {
 		return e
 	}
-	url, e := a.Claim(ctx, q, os.Getenv("CONTAINER_APP_JOB_EXECUTION_NAME"))
+	inputs, e := a.Claim(ctx, q, os.Getenv("CONTAINER_APP_JOB_EXECUTION_NAME"))
 	if e != nil {
 		return e
+	}
+	if inputs.Files != nil {
+		if err := inputs.Files.Write("."); err != nil {
+			return errors.New("cannot assemble Terraform preview")
+		}
 	}
 	key := strings.TrimSpace(os.Getenv("TF_VAR_SSH_PUBLIC_KEY"))
 	if key == "" {
@@ -94,7 +99,7 @@ func execute(ctx context.Context) error {
 	defer os.RemoveAll(dir)
 	env := []string{"HOME=" + dir, "PATH=/usr/local/bin:/usr/bin:/bin", "TF_IN_AUTOMATION=true", "ARM_USE_MSI=true", "ARM_USE_AZUREAD=true", "ARM_USE_CLI=false", "ARM_TENANT_ID=" + job.Tenant, "ARM_SUBSCRIPTION_ID=" + job.Solution, "ARM_MSI_ENDPOINT=http://" + listener.Addr().String() + "/token",
 		"TF_VAR_SUBSCRIPTION_ID=" + job.Solution, "TF_VAR_USE_MANAGED_IDENTITY=true", "TF_VAR_DEPLOYMENT_NAME=" + q.Name(), "TF_VAR_RESOURCE_GROUP_NAME_PREFIX=" + job.Prefix, "TF_VAR_ZONE_DNS_NAME=" + q.ZoneName(), "TF_VAR_ZONE_RESOURCE_GROUP=FDF-PVARKI-SOLUTION-static", "TF_VAR_SSH_PUBLIC_KEY=" + key,
-		"TF_VAR_GHCR_USER=", "TF_VAR_GHCR_TOKEN=", "TF_VAR_PACKAGE_URL=" + url, "TF_VAR_PACKAGE_SHA=" + strings.TrimPrefix(q.Build.Digest, "sha256:"), "TF_VAR_SIGNER=" + q.Build.Signer(), "TF_VAR_UI_THEME=fdf"}
+		"TF_VAR_GHCR_USER=", "TF_VAR_GHCR_TOKEN=", "TF_VAR_PACKAGE_URL=" + inputs.URL, "TF_VAR_PACKAGE_SHA=" + strings.TrimPrefix(q.Build.Digest, "sha256:"), "TF_VAR_SIGNER=" + q.Build.Signer(), "TF_VAR_UI_THEME=fdf"}
 	if q.Build.TIP {
 		env = append(env, "TF_VAR_DEPLOYMENT_TYPE=TIP", "TF_VAR_DEPLOYMENT_POINTER="+q.Build.SHA)
 	}
