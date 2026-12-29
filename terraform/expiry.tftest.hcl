@@ -57,7 +57,13 @@ run "enrollment_public_key" {
     values          = { fqdn = "happy-goat.solution.dev.pvarki.fi." }
   }
   variables {
+    READINESS_ID            = "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"
+    READINESS_TOKEN         = "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
     EXTERNAL_JWT_PUBKEY_B64 = base64encode("-----BEGIN PUBLIC KEY-----\nfixture\n-----END PUBLIC KEY-----\n")
+  }
+  assert {
+    condition     = strcontains(base64decode(local.node_userdata), "readiness/${var.READINESS_ID}") && strcontains(base64decode(local.node_userdata), "Bearer ${var.READINESS_TOKEN}")
+    error_message = "The VM must report readiness for its own preview."
   }
   assert {
     condition     = strcontains(base64decode(local.node_userdata), "package verify package.tar.zst") && !strcontains(base64decode(local.node_userdata), "task --yes")

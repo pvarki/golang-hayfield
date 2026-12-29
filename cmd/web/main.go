@@ -7,11 +7,14 @@ import (
 	"database/sql"
 	"embed"
 	"encoding/base64"
+	"encoding/json"
 	"html/template"
+	"io"
 	"log"
 	"net/http"
 	"net/url"
 	"os"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -131,6 +134,7 @@ func expiryDate(now time.Time, raw string) (time.Time, bool) {
 }
 
 type item struct {
+	ServiceStartup, K8sStartup                                        map[string]time.Duration
 	TFStarted, VMUp                                                   string
 	ServiceTimeout                                                    bool
 	Expires, Comment                                                  string
@@ -291,7 +295,7 @@ func (s web) portal(w http.ResponseWriter, r *http.Request) {
 	rows, e := s.db.QueryContext(ctx, `SELECT id,source,left(revision,10),state,message,stop,
  coalesce(owner_email,'Unknown creator'),coalesce(stop_requested_by,''),coalesce(to_char(expires_on,'YYYY-MM-DD'),''), owner_id=$1 AND enrollment_version IS NOT NULL, coalesce(pet_name,''),coalesce(dns_zone,''),comment,le_staging,
  coalesce(to_char(tf_started_at AT TIME ZONE 'UTC','YYYY-MM-DD HH24:MI:SS'),''),
- coalesce(to_char(vm_up_at AT TIME ZONE 'UTC','YYYY-MM-DD HH24:MI:SS'),''),
+ vm_up_at, service_first_healthy_at, k8s_first_ready_at,
  state='Starting' AND NOT stop AND vm_up_at IS NOT NULL AND vm_up_at < now() - interval '25 minutes'
  FROM previews
  WHERE state!='Removed' OR (owner_id=$1 AND message!='')
@@ -304,9 +308,22 @@ func (s web) portal(w http.ResponseWriter, r *http.Request) {
 	for rows.Next() {
 		var i item
 		var zone string
-		if rows.Scan(&i.ID, &i.Source, &i.Revision, &i.State, &i.Message, &i.Stop, &i.Owner, &i.StoppedBy, &i.Expires, &i.CanEnroll, &i.Name, &zone, &i.Comment, &i.Staging, &i.TFStarted, &i.VMUp, &i.ServiceTimeout) != nil {
+		var vmUp *time.Time
+		var raw, k8s []byte
+		if rows.Scan(&i.ID, &i.Source, &i.Revision, &i.State, &i.Message, &i.Stop, &i.Owner, &i.StoppedBy, &i.Expires, &i.CanEnroll, &i.Name, &zone, &i.Comment, &i.Staging, &i.TFStarted, &vmUp, &raw, &k8s, &i.ServiceTimeout) != nil {
 			unavailable(w)
 			return
+		}
+		if vmUp != nil {
+			i.VMUp = vmUp.UTC().Format(time.DateTime)
+			i.ServiceStartup, e = startupTimes(raw, *vmUp)
+			if e == nil {
+				i.K8sStartup, e = startupTimes(k8s, *vmUp)
+			}
+			if e != nil {
+				unavailable(w)
+				return
+			}
 		}
 		q := job.Request{ID: i.ID, PetName: i.Name, DNSZone: zone}
 		i.Name = q.Name()
@@ -324,12 +341,59 @@ func (s web) portal(w http.ResponseWriter, r *http.Request) {
 		log.Print("render failed")
 	}
 }
+func startupTimes(raw []byte, vmUp time.Time) (map[string]time.Duration, error) {
+	var times map[string]time.Time
+	if err := json.Unmarshal(raw, &times); err != nil {
+		return nil, err
+	}
+	elapsed := make(map[string]time.Duration, len(times))
+	for name, at := range times {
+		elapsed[name] = at.Sub(vmUp).Round(time.Second)
+	}
+	return elapsed, nil
+}
+
+var serviceName = regexp.MustCompile(`^[a-z0-9-]{1,63}/[a-z0-9-]{1,63}$`)
+
+func (s web) readiness(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	token, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
+	if !ok || len(token) < 26 || len(token) > 128 || !job.ValidID(id) {
+		w.WriteHeader(http.StatusForbidden)
+		return
+	}
+	raw, err := io.ReadAll(r.Body)
+	var times map[string]time.Time
+	if err != nil || json.Unmarshal(raw, &times) != nil || len(times) == 0 || len(times) > 512 {
+		w.WriteHeader(http.StatusBadRequest)
+		return
+	}
+	now := time.Now()
+	for name, at := range times {
+		if !serviceName.MatchString(name) || at.Before(now.Add(-24*time.Hour)) || at.After(now.Add(time.Minute)) {
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+	}
+	var saved bool
+	if err := s.db.QueryRowContext(r.Context(), "SELECT report_readiness($1,$2,$3)", id, token, times).Scan(&saved); err != nil {
+		unavailable(w)
+		return
+	}
+	if !saved {
+		w.WriteHeader(http.StatusForbidden)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
 func (s web) handler() http.Handler {
 	mux := http.NewServeMux()
 	static := http.FileServerFS(assets)
 	mux.Handle("GET /hayfield.css", static)
 	mux.Handle("GET /expiry.js", static)
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(204) })
+	mux.HandleFunc("PUT /readiness/{id}", s.readiness)
 	mux.HandleFunc("GET /login", s.login)
 	mux.HandleFunc("GET /oidc/callback", s.callback)
 	mux.HandleFunc("GET /{$}", s.portal)
@@ -361,7 +425,11 @@ func (s web) handler() http.Handler {
 			http.Error(w, "Invalid origin", 403)
 			return
 		}
-		r.Body = http.MaxBytesReader(w, r.Body, 4096)
+		limit := int64(4096)
+		if r.Method == "PUT" {
+			limit = 96 << 10
+		}
+		r.Body = http.MaxBytesReader(w, r.Body, limit)
 		ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
 		defer cancel()
 		mux.ServeHTTP(w, r.WithContext(ctx))

@@ -30,6 +30,33 @@ curl -fsSL --retry 4 https://get.k3s.io | INSTALL_K3S_VERSION='${K3S_VERSION}' I
 export KUBECONFIG=/etc/rancher/k3s/k3s.yaml
 until k3s kubectl get nodes --no-headers | grep -q Ready; do sleep 3; done
 k3s kubectl wait --for=condition=Ready node --all --timeout=180s
+%{ if READINESS_TOKEN != "" ~}
+# Keep telemetry independent of cloud-init and package deployment.
+cat >/run/hayfield-readiness <<'SCRIPT'
+#!/bin/bash
+set -uo pipefail
+seen='{}'
+sent='{}'
+while (( SECONDS < 3600 )); do
+  if current=$(k3s kubectl get endpointslices.discovery.k8s.io -A --request-timeout=10s -o json |
+    jq -ce --argjson seen "$seen" '
+      [ .items[]
+        | select(any(.endpoints[]?; .conditions.ready and .conditions.serving != false and .conditions.terminating != true))
+        | .metadata | select(.labels["kubernetes.io/service-name"])
+        | {key: (.namespace + "/" + .labels["kubernetes.io/service-name"]), value: (now | todateiso8601)}
+      ] | from_entries + $seen'); then
+    seen=$current
+  fi
+  if [[ "$seen" != "$sent" ]] && curl -fsS --max-time 10 -X PUT \
+    -H 'Authorization: Bearer ${READINESS_TOKEN}' -H 'Content-Type: application/json' \
+    --data-binary "$seen" '${READINESS_ORIGIN}/readiness/${READINESS_ID}'; then
+    sent=$seen
+  fi
+  sleep 10
+done
+SCRIPT
+systemd-run --unit=hayfield-readiness --collect /bin/bash /run/hayfield-readiness || true
+%{ endif ~}
 %{ if TIP ~}
 # Build only on this VM, without a GitHub token or runner credentials.
 apt-get -o DPkg::Lock::Timeout=300 install -y git
