@@ -99,10 +99,14 @@ func execute(ctx context.Context) error {
 		env = append(env, "TF_VAR_DEPLOYMENT_TYPE=TIP", "TF_VAR_DEPLOYMENT_POINTER="+q.Build.SHA)
 	}
 	if !q.Destroy {
+		if origin := os.Getenv("PUBLIC_ORIGIN"); origin != "" {
+			env = append(env, "TF_VAR_READINESS_ORIGIN="+origin)
+		}
 		if q.EnrollmentKey == "" {
 			return errors.New("missing enrollment public key")
 		}
-		env = append(env, "TF_VAR_EXTERNAL_JWT_PUBKEY_B64="+q.EnrollmentKey)
+		env = append(env, "TF_VAR_EXTERNAL_JWT_PUBKEY_B64="+q.EnrollmentKey,
+			"TF_VAR_READINESS_ID="+q.ID, "TF_VAR_READINESS_TOKEN="+q.ReadinessToken)
 	}
 	if q.LEStaging {
 		env = append(env, "TF_VAR_LETSENCRYPT_ENVIRONMENT=staging")

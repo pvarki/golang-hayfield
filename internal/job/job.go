@@ -47,6 +47,7 @@ type Request struct {
 	EnrollmentKey  string `json:",omitempty"`
 	PetName        string `json:",omitempty"`
 	DNSZone        string `json:",omitempty"`
+	ReadinessToken string `json:",omitempty"`
 }
 
 func (q Request) Valid() bool {

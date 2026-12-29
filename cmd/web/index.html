@@ -127,6 +127,21 @@
         {{with .VMUp}}<span>VM provisioned {{.}} UTC</span>{{end}}
       </div>
       {{end}}
+      {{with .ServiceStartup}}
+      <div class="timing">
+        <strong>First successful RMAPI check after VM provisioning</strong>
+        {{range $name, $elapsed := .}}<span>{{$name}} {{$elapsed}}</span>{{end}}
+      </div>
+      {{end}}
+      {{with .K8sStartup}}
+      <details class="readiness">
+        <summary>Kubernetes readiness ({{len .}})</summary>
+        <div class="timing">
+          <strong>First ready endpoint after VM provisioning</strong>
+          {{range $name, $elapsed := .}}<span>{{$name}} {{$elapsed}}</span>{{end}}
+        </div>
+      </details>
+      {{end}}
       {{if .Stop}}<p>Stop requested{{with .StoppedBy}} by {{.}}{{end}}</p>{{end}}
       {{if .ServiceTimeout}}<p role="alert">Error: Services have taken more than 25 minutes to start. Health checks continue.</p>
       {{else if .Message}}<p{{if or (eq "Failed" .State) (eq "Blocked" .State)}} role="alert"{{end}}>{{.Message}}</p>{{end}}

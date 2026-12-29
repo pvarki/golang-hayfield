@@ -49,6 +49,26 @@ func TestDevRedirect(t *testing.T) {
 	}
 }
 
+func TestReadinessRejectsInvalidReports(t *testing.T) {
+	h := (web{origin: devOrigin}).handler()
+	for _, tc := range []struct {
+		auth, body string
+		want       int
+	}{
+		{"", "{}", 403},
+		{"Bearer ABCDEFGHIJKLMNOPQRSTUVWXYZ", `{"missing-namespace":"` + time.Now().Format(time.RFC3339) + `"}`, 400},
+		{"Bearer ABCDEFGHIJKLMNOPQRSTUVWXYZ", `{"ns/api":"2000-01-01T00:00:00Z"}`, 400},
+	} {
+		r := httptest.NewRequest("PUT", "/readiness/aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa", strings.NewReader(tc.body))
+		r.Header.Set("Authorization", tc.auth)
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		if w.Code != tc.want {
+			t.Fatal(w.Code, tc.want)
+		}
+	}
+}
+
 func TestLoginAndOrigin(t *testing.T) {
 	s := web{origin: "https://hayfield.dev.pvarki.fi"}
 	r := httptest.NewRequest("GET", "/", nil)
@@ -159,7 +179,7 @@ func TestWorkspaceList(t *testing.T) {
 	w := httptest.NewRecorder()
 	s.handler().ServeHTTP(w, r)
 	body := w.Body.String()
-	if w.Code != 200 || !strings.Contains(body, "alice@opendefence.fi") || !strings.Contains(body, "Destroy prv-") {
+	if w.Code != 200 || !strings.Contains(body, "alice@opendefence.fi") || !strings.Contains(body, "Destroy prv-") || strings.Contains(body, "First successful RMAPI check") || strings.Contains(body, "Kubernetes readiness") {
 		t.Fatal(body)
 	}
 
@@ -171,12 +191,23 @@ func TestWorkspaceList(t *testing.T) {
 		{"Starting", 24, false}, {"Starting", 26, true}, {"Ready", 26, false},
 	} {
 		if _, err = db.Exec(`UPDATE previews SET state=$1,tf_started_at='2026-01-01 02:00:00+02',
- vm_up_at=now()-make_interval(mins=>$2) WHERE owner_id='alice'`, tc.state, tc.minutes); err != nil {
+ vm_up_at=now()-make_interval(mins=>$2),
+ k8s_first_ready_at=jsonb_build_object('app/api', now()-make_interval(mins=>$2)+interval '45 seconds'),
+ service_first_healthy_at=jsonb_build_object(
+   'api', now()-make_interval(mins=>$2)+interval '83 seconds',
+   'db<1>', now()-make_interval(mins=>$2)+interval '9 seconds')
+ WHERE owner_id='alice'`, tc.state, tc.minutes); err != nil {
 			t.Fatal(err)
 		}
 		w = httptest.NewRecorder()
 		s.handler().ServeHTTP(w, r)
 		body = w.Body.String()
+		if !strings.Contains(body, `<details class="readiness">`) || !strings.Contains(body, "app/api 45s") {
+			t.Fatal(tc, body)
+		}
+		if !strings.Contains(body, "First successful RMAPI check") || !strings.Contains(body, "api 1m23s") || !strings.Contains(body, "db&lt;1&gt; 9s") {
+			t.Fatal(tc, body)
+		}
 		if !strings.Contains(body, "Terraform job started 2026-01-01 00:00:00 UTC") || !strings.Contains(body, "VM provisioned") || strings.Contains(body, "more than 25 minutes") != tc.overdue {
 			t.Fatal(tc, body)
 		}

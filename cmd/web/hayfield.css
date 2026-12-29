@@ -186,6 +186,11 @@ article + article { margin-top: 14px; }
 details { margin-left: auto; text-align: right; }
 summary::-webkit-details-marker { display: none; }
 summary:hover, details[open] summary { background: #4a2d32; }
+.readiness { margin: 8px 0 0; text-align: left; }
+.readiness summary { min-height: 30px; padding: 4px 8px; font-size: .84rem; color: #a9d6ff; border-color: #536474; }
+.readiness summary::before { content: "+"; }
+.readiness[open] summary::before { content: "−"; }
+.readiness summary:hover, .readiness[open] summary { background: #3a4b5a; }
 .danger { margin-top: 8px; background: #a63232; color: white; border-color: #e96868; }
 .danger:hover { background: #c03535; }
 

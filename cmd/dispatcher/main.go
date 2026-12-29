@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"crypto/rand"
 	"database/sql"
 	"encoding/json"
 	"errors"
@@ -26,34 +27,31 @@ type worker struct {
 	target   job.Target
 	resolve  func(context.Context, string) (source.Build, error)
 	azure    executor
-	health   func(context.Context, string, bool) bool
+	health   func(context.Context, string, bool) healthReport
 	allocate func(context.Context) (string, string, error)
 }
 
-func healthy(ctx context.Context, name string, staging bool) bool {
+type healthReport struct {
+	OK       bool `json:"all_ok"`
+	Products map[string]bool
+}
+
+func healthy(ctx context.Context, name string, staging bool) healthReport {
 	req, _ := http.NewRequestWithContext(ctx, "GET", "https://"+name+"/api/v1/healthcheck/services", nil)
 	client, err := enrollment.PreviewClient(staging, 6*time.Second)
 	if err != nil {
-		return false
+		return healthReport{}
 	}
 	r, e := client.Do(req)
 	if e != nil {
-		return false
+		return healthReport{}
 	}
 	defer r.Body.Close()
-	var h struct {
-		OK       bool `json:"all_ok"`
-		Products map[string]bool
+	var h healthReport
+	if r.StatusCode != 200 || json.NewDecoder(http.MaxBytesReader(nil, r.Body, 65536)).Decode(&h) != nil {
+		return healthReport{}
 	}
-	if r.StatusCode != 200 || json.NewDecoder(http.MaxBytesReader(nil, r.Body, 65536)).Decode(&h) != nil || !h.OK || len(h.Products) == 0 {
-		return false
-	}
-	for _, ok := range h.Products {
-		if !ok {
-			return false
-		}
-	}
-	return true
+	return h
 }
 
 // A short row lock serializes each workspace. The blob survives transaction
@@ -106,7 +104,7 @@ func (w worker) step(ctx context.Context) error {
 		if _, e = tx.ExecContext(ctx, "UPDATE previews SET enrollment_version=$2 WHERE id=$1", id, version); e != nil {
 			return e
 		}
-		q := job.Request{Target: w.target, Build: b, ID: id, Expires: expires, LEStaging: staging, EnrollmentKey: public, PetName: pet, DNSZone: zone}
+		q := job.Request{Target: w.target, Build: b, ID: id, Expires: expires, LEStaging: staging, EnrollmentKey: public, ReadinessToken: rand.Text(), PetName: pet, DNSZone: zone}
 		if !q.Valid() {
 			return job.Conflict
 		}
@@ -137,7 +135,21 @@ func (w worker) step(ctx context.Context) error {
 		return save("Removing", "", 0)
 	}
 	if state == "Starting" {
-		if w.health(ctx, q.Host(), staging) {
+		h := w.health(ctx, q.Host(), staging)
+		seen := make(map[string]time.Time)
+		now := time.Now().UTC()
+		for name, ok := range h.Products {
+			if ok {
+				seen[name] = now
+			}
+		}
+		if len(seen) > 0 {
+			// Existing timestamps win when a service reports healthy again.
+			if _, e := tx.ExecContext(ctx, `UPDATE previews SET service_first_healthy_at=$2::jsonb || service_first_healthy_at WHERE id=$1`, id, seen); e != nil {
+				return e
+			}
+		}
+		if h.OK && len(seen) > 0 && len(seen) == len(h.Products) {
 			return save("Ready", "", 0)
 		}
 		return save(state, "Waiting for services", 20)

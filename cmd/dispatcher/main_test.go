@@ -56,7 +56,13 @@ func TestPostgresPreview(t *testing.T) {
 	b := source.Build{Source: "main", SHA: strings.Repeat("a", 40), Version: "2026.12.6", Digest: "sha256:" + strings.Repeat("b", 64), RunID: 1, AssetID: 2}
 	target := job.Target{JobID: "/subscriptions/" + job.Order + "/resourceGroups/rg-test/providers/Microsoft.App/jobs/deploy", Image: "arkidevcr-f5eggaemh3b7fva6.azurecr.io/test@" + b.Digest, RunnerID: job.Order}
 	remote := &cloud{}
-	w := worker{workerDB, target, func(context.Context, string) (source.Build, error) { return b, nil }, remote, func(_ context.Context, _ string, staging bool) bool { return staging }, func(context.Context) (string, string, error) { return strings.Repeat("a", 32), "public", nil }}
+	report := healthReport{Products: map[string]bool{"api": true, "db": false}}
+	w := worker{workerDB, target, func(context.Context, string) (source.Build, error) { return b, nil }, remote, func(_ context.Context, _ string, staging bool) healthReport {
+		if !staging {
+			t.Fatal("expected staging health check")
+		}
+		return report
+	}, func(context.Context) (string, string, error) { return strings.Repeat("a", 32), "public", nil }}
 	if e := store.Submit(ctx, app, "alice", "alice@opendefence.fi", b, time.Date(2030, 1, 19, 23, 30, 0, 0, time.UTC), "", true); e != nil {
 		t.Fatal(e)
 	}
@@ -92,7 +98,39 @@ func TestPostgresPreview(t *testing.T) {
 	}
 	check("Creating")
 	check("Starting")
+	token := remote.started[0].ReadinessToken
+	if len(token) != 26 {
+		t.Fatal("missing readiness token")
+	}
+	reportReady := func(key string, at time.Time, want bool) {
+		t.Helper()
+		var saved bool
+		if err := app.QueryRow("SELECT report_readiness($1,$2,$3)", id, key, map[string]time.Time{"app/api": at}).Scan(&saved); err != nil || saved != want {
+			t.Fatal(saved, err)
+		}
+	}
+	readyAt := time.Now().UTC().Truncate(time.Second)
+	reportReady("wrong", readyAt.Add(-time.Minute), false)
+	reportReady(token, readyAt, true)
+	check("Starting")
+	var apiAt time.Time
+	if err := app.QueryRow(`SELECT (service_first_healthy_at->>'api')::timestamptz FROM previews
+ WHERE id=$1 AND NOT service_first_healthy_at ? 'db'`, id).Scan(&apiAt); err != nil {
+		t.Fatal(err)
+	}
+	report.OK = true
+	report.Products["db"] = true
 	check("Ready")
+	var dbAt time.Time
+	if err := app.QueryRow(`SELECT (service_first_healthy_at->>'db')::timestamptz FROM previews
+ WHERE id=$1 AND (service_first_healthy_at->>'api')::timestamptz=$2`, id, apiAt).Scan(&dbAt); err != nil || !dbAt.After(apiAt) {
+		t.Fatal(apiAt, dbAt, err)
+	}
+	reportReady(token, readyAt.Add(time.Second), true)
+	var stored time.Time
+	if err := app.QueryRow("SELECT (k8s_first_ready_at->>'app/api')::timestamptz FROM previews WHERE id=$1", id).Scan(&stored); err != nil || !stored.Equal(readyAt) {
+		t.Fatal(stored, err)
+	}
 	var elapsed int
 	if err := app.QueryRow("SELECT extract(epoch from vm_up_at-tf_started_at)::int FROM previews WHERE id=$1", id).Scan(&elapsed); err != nil || elapsed != 94 {
 		t.Fatal(elapsed, err)
@@ -126,6 +164,7 @@ func TestPostgresPreview(t *testing.T) {
 	}
 	remote.pollErr = nil
 	check("Removed")
+	reportReady(token, readyAt, false)
 	if len(remote.started) != 2 || !remote.started[0].LEStaging || !remote.started[1].LEStaging || !job.ValidPet(pet) || remote.started[0].Host() != pet+".solution.dev.pvarki.fi" || remote.started[1].Host() != remote.started[0].Host() || remote.started[0].Expires != "2030-01-19" || remote.started[1].Expires != "2030-01-19" || remote.started[0].Key() != remote.started[1].Key() || !remote.started[1].RequireChanges || remote.started[1].Target != target {
 		t.Fatal(remote.started)
 	}
